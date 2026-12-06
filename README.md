@@ -1,40 +1,56 @@
-# Yuyu
+# Yuyu Root
 
-Yuyu is a Mobile Legends: Bang Bang (MLBB) skin injector for Android. It lets you browse heroes and skins, favorite skins, and inject custom skins into the game's asset files.
+A root-only fork of [groovyrey/yuyu](https://github.com/groovyrey/yuyu), originally developed and maintained by Dev Sunrey. The port starts from upstream commit [`ad12524d21f31bd32f84b31b3e0c6fdde7a23667`](https://github.com/groovyrey/yuyu/commit/ad12524d21f31bd32f84b31b3e0c6fdde7a23667), version `5.1.2+17`.
 
-> Developed and maintained by **Dev Sunrey**.
+Yuyu browses MLBB heroes and cosmetics and applies downloaded asset packs. This fork replaces Shizuku with [libsu core 6.0.0](https://github.com/topjohnwu/libsu/tree/6.0.0) and requests root directly through the device's existing superuser manager.
 
-## Features
+## Requirements and setup
 
-- **Heroes browser** — browse all heroes with portraits, roles, lanes, prices (battle points + diamonds), and skill info
-- **Class filters** — quick filter by hero class (Tank, Fighter, Assassin, Mage, Marksman, Support)
-- **Skins catalog** — view every skin per hero, with images, and inject the ones you want
-- **Skin-to-Skin transforms** — morph an owned skin into another with a single tap
-- **Favorites** — star skins and inject them all in one go from the Favorites tab
-- **Advanced Restore** - clears the game's repair markers and re-injects every skin currently marked active
-- **Step progress** - download, validation, extraction, and cleanup are reported per skin instead of a spinner
-- **Shizuku support** — elevated file access on Android 11+ so the app can modify the game's sandboxed data folder
+- Android 8.0 or newer, with a working `su` installation.
+- A supported Mobile Legends package installed for the same Android user.
+- Open the game once and let it download its resources, then fully close it.
+- Install Yuyu Root, open **Setup & Restore**, tap **Request root access**, and grant access in your root manager.
 
-## Requirements
+Magisk, KernelSU and APatch installations that expose a compatible `su` interface are intended targets. Actual support depends on the device's storage mount and SELinux behavior; these combinations require device testing. This app does not root the phone.
 
-- Android 8.0+ (API 26+)
-- Mobile Legends: Bang Bang installed
-- [Shizuku](https://shizuku.rikka.app) running with permission granted (required on Android 11+ to access the game's files)
+The package ID is `com.sykeptical.yuyu.root`, so it installs separately from upstream Yuyu. Its favorites, history and injected-file tracking are separate. Do not alternate injectors against the same game assets without accounting for those separate records.
 
-## How it works
+## What changed
 
-Skins are downloaded from the Yuyu data server, decrypted (AES-256-CBC), and their asset packs (`Art/android/.../*.unity3d`) are extracted into the game's `assets` folder. The engine can reach that folder directly on older Android versions, or through a Shizuku user service on newer ones.
+- Removed Shizuku dependencies, provider, service, AIDL interfaces and setup instructions.
+- Added explicit root authorization and useful unavailable/denied/error states.
+- Opened root shells only for a requested authorization check or file operation, then closed them when the real operation completes.
+- Removed all-files storage, wake-lock, boot, notification and foreground-service permissions. Downloads use the app's private cache.
+- Restricted privileged destinations to the selected installed game's asset directory and a fixed list of repair markers derived from Android's package information.
+- Validated archive paths, duplicates, file/directory conflicts, entry counts and sizes before extraction; verified extracted bytes against size and CRC before root writes.
+- Rejected symlink targets and directory deletion; quoted every shell argument.
+- Staged asset replacements with per-file backups and rollback on reported installation failure.
+- Stopped Flutter from deleting raw archive paths after a failed or rejected extraction.
+- Preserved newly installed files and tracked outstanding paths when stale-file cleanup fails, so a later injection can retry cleanup.
 
-When a skin is injected, Yuyu records the files it wrote for that hero. The Heroes and Favorites tabs use that record to show which skin is active, and the next injection removes files that belonged to the previous skin. If extraction fails partway through, the files written by that attempt are deleted so the game is not left with a mix of skins.
+There is no persistent root service, boot receiver, repeating permission timer or background repository watcher in the app. The separate daily upstream check is a ChatGPT task and does not run on the phone.
 
-## Usage
+## Existing features
 
-1. Install the APK from the [Releases](../../releases) page.
-2. Grant storage access when prompted.
-3. Install and start Shizuku, then grant Yuyu permission in Settings.
-4. Open the **Heroes** tab, pick a hero, and tap **Inject** on a skin.
-5. Favorited skins can be injected all at once from the **Favorites** tab.
+The upstream hero catalog, favorites, skin-to-skin selection, cosmetics, downloading and injection history remain available. **Advanced restore** retains upstream's meaning: clear the known repair markers and reapply tracked skins. It is not a full backup of original game data. Cosmetic status clearing also is not restoration of original asset bytes.
 
-## Disclaimer
+Root access does not establish that a modification is undetectable or safe from account enforcement. This fork makes no anti-ban claim, and it has not been tested against MLBB's detection systems. Game data and skin assets remain the property of their respective owners.
 
-This project is for educational purposes only. All game data and skins belong to their respective owners. Use at your own risk.
+## Build and validation
+
+Use Flutter **3.47.9** (the last successful upstream build's SDK), Java 17, and the Android SDK. Keep the committed dependency lockfile. From the repository root:
+
+```sh
+flutter pub get
+flutter analyze --no-fatal-infos
+flutter test
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+cd android
+./gradlew :app:testReleaseUnitTest --no-daemon
+```
+
+For automated/headless builds, set `CI=true` and `FLUTTER_SUPPRESS_ANALYTICS=true` before running Flutter. The workflow performs analysis, Flutter tests, an arm64 build, native tests, and uploads the APK with its SHA-256 digest.
+
+Configure a persistent private signing key using `android/key.properties`, or the existing `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` GitHub Actions secrets. Never commit a keystore or its passwords. Without signing configuration, Gradle uses a development key; a later build with a different key cannot update an installed copy in place.
+
+See [ROOT_PORT.md](ROOT_PORT.md) for the privilege boundary, recovery limits, upstream maintenance procedure and device acceptance checks.

@@ -16,9 +16,10 @@ class RestoreScreen extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Advanced restore?'),
         content: Text(
-            'Clears repair markers and re-injects the $count currently injected skin(s). '
-            'Cached archives are reused when valid, otherwise they are downloaded again. '
-            'The game must be closed while this runs. Continue?'),
+          'Clears repair markers and re-injects the $count currently injected skin(s). '
+          'Cached archives are reused when valid, otherwise they are downloaded again. '
+          'The game must be closed while this runs. Continue?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -40,23 +41,28 @@ class RestoreScreen extends StatelessWidget {
     final running = state.operation.running;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Restore'), leading: const AppDrawerButton()),
+      appBar: AppBar(
+        title: const Text('Setup & Restore'),
+        leading: const AppDrawerButton(),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           _EnvironmentCard(state: state),
           const SizedBox(height: 16),
-          _ShizukuGuideCard(state: state),
+          _RootGuideCard(state: state),
           const SizedBox(height: 16),
           _Card(
             icon: Icons.restore,
             color: context.appSecondary,
             title: 'Advanced restore',
-            subtitle: 'Clears the game repair markers then re-injects every skin '
+            subtitle:
+                'Clears the game repair markers then re-injects every skin '
                 'currently marked as active. Use this after the game repaired or '
                 'reverted skins.',
             trailing: FilledButton(
-              onPressed: state.restoreTargetCount == 0 || running
+              onPressed:
+                  !state.isReady || state.restoreTargetCount == 0 || running
                   ? null
                   : () => _confirmAdvancedRestore(context),
               child: const Text('Run'),
@@ -68,7 +74,10 @@ class RestoreScreen extends StatelessWidget {
             child: Text(
               'Make sure Mobile Legends: Bang Bang is fully closed before running '
               'any restore or injection operation.',
-              style: TextStyle(fontSize: 12, color: context.appOnSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.appOnSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -99,7 +108,11 @@ class _EnvironmentCard extends StatelessWidget {
         children: [
           const Text(
             'Environment',
-            style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 12),
           _EnvRow(
@@ -109,32 +122,63 @@ class _EnvironmentCard extends StatelessWidget {
             ok: game != null,
           ),
           _EnvRow(
-            icon: Icons.folder_open,
-            label: 'Storage access',
-            value: state.storageGranted ? 'Granted' : 'Not granted',
-            ok: state.storageGranted,
-            onTap: state.storageGranted
-                ? null
-                : () => context.read<AppState>().grantStorage(),
-          ),
-          _EnvRow(
             icon: Icons.shield_outlined,
-            label: 'Shizuku',
-            value: state.shizukuState,
-            ok: state.shizukuState == 'granted',
-            onTap: state.shizukuState == 'granted'
-                ? null
-                : () => context.read<AppState>().requestShizukuPermission(),
+            label: 'Root access',
+            value: state.rootStateLabel,
+            ok: state.rootState == 'granted' && !state.requestingRoot,
           ),
-          if (!state.storageGranted) ...[
+          const SizedBox(height: 10),
+          Text(
+            state.requestingRoot
+                ? 'Approve the request in your root manager. This screen will update when the check finishes.'
+                : state.rootAccessMessage,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              height: 1.4,
+            ),
+          ),
+          if (state.environmentError != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              state.environmentError!,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+          ],
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: state.requestingRoot || state.operation.running
+                ? null
+                : () => context.read<AppState>().requestRootAccess(),
+            icon: state.requestingRoot
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.shield_outlined),
+            label: Text(
+              state.requestingRoot
+                  ? 'Checking root access...'
+                  : state.rootState == 'granted'
+                  ? 'Recheck root access'
+                  : 'Request root access',
+            ),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: AppColors.gradientEnd,
+            ),
+          ),
+          if (game == null) ...[
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () => context.read<AppState>().grantStorage(),
-              icon: const Icon(Icons.folder_open),
-              label: const Text('Allow storage access'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: AppColors.gradientEnd,
+            TextButton.icon(
+              onPressed: state.operation.running || state.requestingRoot
+                  ? null
+                  : () => context.read<AppState>().refreshEnv(),
+              icon: const Icon(Icons.refresh, color: Colors.white),
+              label: const Text(
+                'Check game again',
+                style: TextStyle(color: Colors.white),
               ),
             ),
           ],
@@ -149,14 +193,12 @@ class _EnvRow extends StatelessWidget {
   final String label;
   final String value;
   final bool ok;
-  final VoidCallback? onTap;
 
   const _EnvRow({
     required this.icon,
     required this.label,
     required this.value,
     required this.ok,
-    this.onTap,
   });
 
   @override
@@ -171,7 +213,10 @@ class _EnvRow extends StatelessWidget {
             width: 110,
             child: Text(
               label,
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 13),
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.8),
+                fontSize: 13,
+              ),
             ),
           ),
           Expanded(
@@ -184,18 +229,6 @@ class _EnvRow extends StatelessWidget {
               ),
             ),
           ),
-          if (onTap != null)
-            InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: Text(
-                  'Fix',
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -243,7 +276,10 @@ class _Card extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               trailing,
@@ -252,7 +288,11 @@ class _Card extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             subtitle,
-            style: TextStyle(fontSize: 13, color: context.appOnSurfaceVariant, height: 1.4),
+            style: TextStyle(
+              fontSize: 13,
+              color: context.appOnSurfaceVariant,
+              height: 1.4,
+            ),
           ),
         ],
       ),
@@ -260,34 +300,36 @@ class _Card extends StatelessWidget {
   }
 }
 
-class _ShizukuGuideCard extends StatelessWidget {
+class _RootGuideCard extends StatelessWidget {
   final AppState state;
 
-  const _ShizukuGuideCard({required this.state});
+  const _RootGuideCard({required this.state});
 
   @override
   Widget build(BuildContext context) {
-    final isBound = state.shizukuState == 'granted' || state.shizukuState == 'bound';
+    final isGranted = state.rootState == 'granted';
 
     return ExpansionTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      collapsedShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+      ),
       tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       backgroundColor: context.appSurface,
       collapsedBackgroundColor: context.appSurface,
       leading: Icon(
         Icons.help_outline,
-        color: isBound ? context.appSuccess : context.appPrimaryDark,
+        color: isGranted ? context.appSuccess : context.appPrimaryDark,
       ),
       title: const Text(
-        'Android 11+ Shizuku Setup Guide',
+        'Root setup guide',
         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
       ),
       subtitle: Text(
-        isBound ? 'Shizuku connected & active' : 'Required to access game data files on Android 11+',
+        'Authorize Yuyu Root in your root manager',
         style: TextStyle(
           fontSize: 12,
-          color: isBound ? context.appSuccess : context.appOnSurfaceVariant,
+          color: isGranted ? context.appSuccess : context.appOnSurfaceVariant,
         ),
       ),
       children: [
@@ -298,26 +340,26 @@ class _ShizukuGuideCard extends StatelessWidget {
             children: [
               const Divider(height: 16),
               const Text(
-                'Android 11+ restricts direct access to /Android/data. Shizuku grants elevated access without root:',
+                'This edition requires an already rooted device. Root is used only while checking access or changing game files.',
                 style: TextStyle(fontSize: 12, height: 1.4),
               ),
               const SizedBox(height: 10),
-              _stepItem('1', 'Install Shizuku app from Play Store or GitHub.'),
-              _stepItem('2', 'Enable Developer Options in phone settings.'),
-              _stepItem('3', 'Turn on Wireless Debugging in Developer Options.'),
-              _stepItem('4', 'Open Shizuku -> tap "Pairing" -> pair via Wireless Debugging code.'),
-              _stepItem('5', 'Tap "Start" in Shizuku.'),
-              _stepItem('6', 'Return to Yuyu and tap "Fix" or "Request Permission".'),
-              const SizedBox(height: 12),
-              if (!isBound)
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.read<AppState>().requestShizukuPermission(),
-                    icon: const Icon(Icons.shield_outlined, size: 18),
-                    label: const Text('Request Shizuku Permission'),
-                  ),
-                ),
+              _stepItem(
+                '1',
+                'Check that your root manager is working and allows apps to request root.',
+              ),
+              _stepItem(
+                '2',
+                'Tap "Request root access" above and approve Yuyu Root.',
+              ),
+              _stepItem(
+                '3',
+                'If denied, allow Yuyu Root in your root manager and request access again.',
+              ),
+              _stepItem(
+                '4',
+                'Close Mobile Legends before injecting or restoring assets.',
+              ),
             ],
           ),
         ),
@@ -341,7 +383,11 @@ class _ShizukuGuideCard extends StatelessWidget {
             ),
             child: Text(
               number,
-              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
           const SizedBox(width: 10),

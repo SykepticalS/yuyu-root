@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../state/app_state.dart';
 import '../widgets/operation_banner.dart';
 import 'cosmetics_screen.dart';
 import 'favorites_screen.dart';
@@ -29,12 +31,13 @@ class _HomeShellState extends State<HomeShell> {
     (Icons.auto_awesome_outlined, Icons.auto_awesome, 'Heroes'),
     (Icons.palette_outlined, Icons.palette, 'Cosmetics'),
     (Icons.favorite_outline, Icons.favorite, 'Favorites'),
-    (Icons.restore_outlined, Icons.restore, 'Restore'),
+    (Icons.restore_outlined, Icons.restore, 'Setup & Restore'),
     (Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
     return Scaffold(
       drawer: NavigationDrawer(
         selectedIndex: _index,
@@ -46,7 +49,7 @@ class _HomeShellState extends State<HomeShell> {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 24, 16, 16),
             child: Text(
-              'Yuyu',
+              'Yuyu Root',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
             ),
           ),
@@ -61,6 +64,32 @@ class _HomeShellState extends State<HomeShell> {
       body: Column(
         children: [
           const OperationBanner(),
+          if (!state.isReady && !state.operation.running && _index != 3)
+            Material(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Complete root setup to enable injections.',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => setState(() => _index = 3),
+                        child: const Text('Open setup'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: IndexedStack(index: _index, children: _screens),
           ),

@@ -13,11 +13,15 @@ class OperationBanner extends StatelessWidget {
     if (!op.running && op.message.isEmpty) return const SizedBox.shrink();
 
     final running = op.running;
+    final failed = op.message.startsWith('Failed');
+    final warning = op.message.contains('Warning:');
     final color = running
         ? context.appPrimary
-        : (op.message.startsWith('Failed')
-            ? context.appError
-            : context.appSuccess);
+        : (failed
+              ? context.appError
+              : warning
+              ? context.appWarning
+              : context.appSuccess);
     final showProgress = running && (op.stepTotal > 0 || op.total > 1);
     final fraction = op.overallFraction;
 
@@ -34,9 +38,16 @@ class OperationBanner extends StatelessWidget {
               Row(
                 children: [
                   Icon(
-                      running ? Icons.sync : Icons.check_circle,
-                      size: 20,
-                      color: color),
+                    running
+                        ? Icons.sync
+                        : failed
+                        ? Icons.error_outline
+                        : warning
+                        ? Icons.warning_amber_rounded
+                        : Icons.check_circle,
+                    size: 20,
+                    color: color,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(

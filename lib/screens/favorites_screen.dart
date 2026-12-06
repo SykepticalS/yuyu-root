@@ -17,7 +17,8 @@ class FavoritesScreen extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Inject all favorites?'),
         content: Text(
-            'This will download and inject ${state.favorites.length} skin(s) into the game. Continue?'),
+          'This will download and inject ${state.favorites.length} skin(s) into the game. Continue?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -46,7 +47,9 @@ class FavoritesScreen extends StatelessWidget {
         actions: [
           if (favorites.isNotEmpty && !running)
             TextButton.icon(
-              onPressed: () => _confirmInjectAll(context),
+              onPressed: state.isReady
+                  ? () => _confirmInjectAll(context)
+                  : null,
               icon: const Icon(Icons.bolt, size: 18),
               label: const Text('Inject all'),
             ),
@@ -58,7 +61,8 @@ class FavoritesScreen extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               itemCount: favorites.length,
               separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _FavoriteTile(favorite: favorites[index]),
+              itemBuilder: (context, index) =>
+                  _FavoriteTile(favorite: favorites[index]),
             ),
     );
   }
@@ -73,7 +77,11 @@ class _EmptyFavorites extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.star_border_rounded, size: 56, color: context.appOnSurfaceVariant),
+          Icon(
+            Icons.star_border_rounded,
+            size: 56,
+            color: context.appOnSurfaceVariant,
+          ),
           const SizedBox(height: 12),
           const Text(
             'No favorites yet',
@@ -107,22 +115,29 @@ class _FavoriteTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              enabled: state.isReady && !state.operation.running,
               leading: Icon(injected ? Icons.refresh : Icons.bolt),
               title: Text(injected ? 'Re-inject' : 'Inject'),
               subtitle: Text(
-                injected
+                !state.isReady
+                    ? 'Complete Setup & Restore to enable injections'
+                    : injected
                     ? 'Replace the active files with this skin'
                     : 'Download and inject this skin',
               ),
-              onTap: () {
-                Navigator.pop(sheetContext);
-                state.injectSkinFromFavorite(favorite);
-              },
+              onTap: !state.isReady || state.operation.running
+                  ? null
+                  : () {
+                      Navigator.pop(sheetContext);
+                      state.injectSkinFromFavorite(favorite);
+                    },
             ),
             ListTile(
               leading: Icon(Icons.delete_outline, color: context.appError),
-              title: Text('Remove from favorites',
-                  style: TextStyle(color: context.appError)),
+              title: Text(
+                'Remove from favorites',
+                style: TextStyle(color: context.appError),
+              ),
               onTap: () {
                 Navigator.pop(sheetContext);
                 state.removeFavorite(favorite.heroId, favorite.skinName);
@@ -149,9 +164,7 @@ class _FavoriteTile extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: op.running
-            ? null
-            : () => _showActions(context, state, injected),
+        onTap: op.running ? null : () => _showActions(context, state, injected),
         child: Row(
           children: [
             const SizedBox(width: 12),
@@ -170,7 +183,10 @@ class _FavoriteTile extends StatelessWidget {
             ),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -178,14 +194,20 @@ class _FavoriteTile extends StatelessWidget {
                       favorite.skinName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       favorite.heroName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: context.appOnSurfaceVariant),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.appOnSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     if (active) ...[
@@ -194,9 +216,12 @@ class _FavoriteTile extends StatelessWidget {
                         child: LinearProgressIndicator(
                           value: op.stepFraction,
                           minHeight: 4,
-                          backgroundColor:
-                              context.appPrimary.withValues(alpha: 0.15),
-                          valueColor: AlwaysStoppedAnimation<Color>(context.appPrimary),
+                          backgroundColor: context.appPrimary.withValues(
+                            alpha: 0.15,
+                          ),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            context.appPrimary,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -211,14 +236,19 @@ class _FavoriteTile extends StatelessWidget {
                     ] else if (injected)
                       Row(
                         children: [
-                          Icon(Icons.check_circle, size: 14, color: context.appSuccess),
+                          Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: context.appSuccess,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             'Active',
                             style: TextStyle(
-                                fontSize: 11,
-                                color: context.appSuccess,
-                                fontWeight: FontWeight.w600),
+                              fontSize: 11,
+                              color: context.appSuccess,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       )
@@ -226,9 +256,10 @@ class _FavoriteTile extends StatelessWidget {
                       Text(
                         'Tap to inject',
                         style: TextStyle(
-                            fontSize: 11,
-                            color: context.appOnSurfaceVariant,
-                            fontWeight: FontWeight.w600),
+                          fontSize: 11,
+                          color: context.appOnSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                   ],
                 ),
@@ -236,7 +267,11 @@ class _FavoriteTile extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: Icon(Icons.more_vert, size: 20, color: context.appOnSurfaceVariant),
+              child: Icon(
+                Icons.more_vert,
+                size: 20,
+                color: context.appOnSurfaceVariant,
+              ),
             ),
           ],
         ),

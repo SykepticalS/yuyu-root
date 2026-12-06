@@ -63,7 +63,9 @@ class _CosmeticsScreenState extends State<CosmeticsScreen> {
                         ? FilledButton(
                             onPressed: () => _selectCategory(category),
                             style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               minimumSize: const Size(0, 34),
                             ),
@@ -72,7 +74,9 @@ class _CosmeticsScreenState extends State<CosmeticsScreen> {
                         : OutlinedButton(
                             onPressed: () => _selectCategory(category),
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               minimumSize: const Size(0, 34),
                             ),
@@ -140,8 +144,9 @@ class _CosmeticCard extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Remove injection mark?'),
         content: Text(
-            '${item.title} will be marked as not injected. The files stay on '
-            'disk until the game repairs them.'),
+          '${item.title} will be marked as not injected. The files stay on '
+          'disk until the game repairs them.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -191,7 +196,9 @@ class _CosmeticCard extends StatelessWidget {
                     left: 4,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
                         color: context.appPrimary,
                         borderRadius: BorderRadius.circular(8),
@@ -219,7 +226,10 @@ class _CosmeticCard extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 if (injecting)
@@ -245,22 +255,27 @@ class _CosmeticCard extends StatelessWidget {
                         : () => _confirmRestore(context),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      textStyle:
-                          const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     child: const Text('Injected'),
                   )
                 else
                   FilledButton(
-                    onPressed: available && !state.operation.running
+                    onPressed:
+                        available && state.isReady && !state.operation.running
                         ? () => state.injectCosmetic(category, item)
                         : null,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 6),
-                      textStyle:
-                          const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    child: const Text('Inject'),
+                    child: Text(state.isReady ? 'Inject' : 'Setup required'),
                   ),
               ],
             ),
@@ -297,7 +312,10 @@ class _ErrorRetry extends StatelessWidget {
               textAlign: TextAlign.center,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: context.appOnSurfaceVariant),
+              style: TextStyle(
+                fontSize: 12,
+                color: context.appOnSurfaceVariant,
+              ),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(

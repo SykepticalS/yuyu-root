@@ -15,11 +15,21 @@ class SettingsScreen extends StatelessWidget {
     final theme = context.watch<ThemeController>();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings'), leading: const AppDrawerButton()),
+      appBar: AppBar(
+        title: const Text('Settings'),
+        leading: const AppDrawerButton(),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Appearance', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.appOnSurfaceVariant)),
+          Text(
+            'Appearance',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: context.appOnSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
@@ -37,9 +47,18 @@ class SettingsScreen extends StatelessWidget {
                     value: theme.mode,
                     underline: const SizedBox.shrink(),
                     items: const [
-                      DropdownMenuItem(value: ThemeMode.system, child: Text('System')),
-                      DropdownMenuItem(value: ThemeMode.light, child: Text('Light')),
-                      DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
+                      DropdownMenuItem(
+                        value: ThemeMode.system,
+                        child: Text('System'),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.light,
+                        child: Text('Light'),
+                      ),
+                      DropdownMenuItem(
+                        value: ThemeMode.dark,
+                        child: Text('Dark'),
+                      ),
                     ],
                     onChanged: (m) {
                       if (m != null) theme.setMode(m);
@@ -50,7 +69,14 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          Text('History', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.appOnSurfaceVariant)),
+          Text(
+            'History',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: context.appOnSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
@@ -61,7 +87,13 @@ class SettingsScreen extends StatelessWidget {
             child: state.history.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Text('No injection history yet.', style: TextStyle(fontSize: 13, color: context.appOnSurfaceVariant)),
+                    child: Text(
+                      'No injection history yet.',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.appOnSurfaceVariant,
+                      ),
+                    ),
                   )
                 : Column(
                     children: [
@@ -83,7 +115,14 @@ class SettingsScreen extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: 20),
-          Text('About', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.appOnSurfaceVariant)),
+          Text(
+            'About',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: context.appOnSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(16),
@@ -97,33 +136,61 @@ class SettingsScreen extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.auto_awesome, size: 20, color: context.appSecondary),
+                    Icon(
+                      Icons.auto_awesome,
+                      size: 20,
+                      color: context.appSecondary,
+                    ),
                     const SizedBox(width: 10),
-                    const Text('Yuyu', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    const Text(
+                      'Yuyu Root',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                     const SizedBox(width: 8),
-                    Text('v5.1.0', style: TextStyle(fontSize: 12, color: context.appOnSurfaceVariant)),
+                    Text(
+                      'Root edition',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.appOnSurfaceVariant,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Developed & maintained by Dev Sunrey',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.appPrimaryDark),
+                  'Based on Yuyu by Dev Sunrey',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: context.appPrimaryDark,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Yuyu is a Mobile Legends: Bang Bang (MLBB) skin injector for Android. '
+                  'Yuyu Root is a Mobile Legends: Bang Bang (MLBB) skin injector for rooted Android devices. '
                   'It lets you browse heroes, skills, and skins, favorite skins, and inject '
                   'custom asset packs directly into the game.\n\n'
                   'Features include Class Filters, Skin-to-Skin transforms, Favorites batch injection, '
-                  'live cosmetic injection for skins, emotes, trails, recalls, eliminations, and '
-                  'respawns, Advanced Offline Restore, SHA-256 injected status verification, '
-                  'and Shizuku support on Android 11+.',
-                  style: TextStyle(fontSize: 13, color: context.appOnSurfaceVariant, height: 1.4),
+                  'cosmetic injection for skins, emotes, trails, recalls, eliminations, and '
+                  'respawns, and Advanced Restore. Root access is requested explicitly and '
+                  'used for each file operation. Downloads use private app storage.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: context.appOnSurfaceVariant,
+                    height: 1.4,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
                   'Disclaimer: For educational purposes only. All game data and skins belong to Moonton.',
-                  style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: context.appOnSurfaceVariant.withValues(alpha: 0.8)),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontStyle: FontStyle.italic,
+                    color: context.appOnSurfaceVariant.withValues(alpha: 0.8),
+                  ),
                 ),
               ],
             ),
@@ -135,10 +202,10 @@ class SettingsScreen extends StatelessWidget {
   }
 
   String _themeLabel(ThemeMode mode) => switch (mode) {
-        ThemeMode.system => 'Follow system',
-        ThemeMode.light => 'Light',
-        ThemeMode.dark => 'Dark',
-      };
+    ThemeMode.system => 'Follow system',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
 }
 
 class _ListTile extends StatelessWidget {
@@ -147,13 +214,21 @@ class _ListTile extends StatelessWidget {
   final String subtitle;
   final Widget trailing;
 
-  const _ListTile({required this.icon, required this.title, required this.subtitle, required this.trailing});
+  const _ListTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+  });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       leading: Icon(icon, color: context.appPrimaryDark),
-      title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+      title: Text(
+        title,
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
       subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
       trailing: trailing,
     );
@@ -165,17 +240,33 @@ class _HistoryTile extends StatelessWidget {
   final String skinName;
   final int timestamp;
 
-  const _HistoryTile({required this.heroName, required this.skinName, required this.timestamp});
+  const _HistoryTile({
+    required this.heroName,
+    required this.skinName,
+    required this.timestamp,
+  });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       dense: true,
-      leading: Icon(Icons.history, size: 18, color: context.appOnSurfaceVariant),
-      title: Text(skinName, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      subtitle: Text(heroName, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12)),
+      leading: Icon(
+        Icons.history,
+        size: 18,
+        color: context.appOnSurfaceVariant,
+      ),
+      title: Text(
+        skinName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        heroName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12),
+      ),
       trailing: Text(
         _formatTime(timestamp),
         style: TextStyle(fontSize: 11, color: context.appOnSurfaceVariant),

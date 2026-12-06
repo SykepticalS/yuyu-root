@@ -18,47 +18,39 @@ class EngineService {
   static const _channel = MethodChannel('com.yuyu.dev/engine');
   static const _lifecycleChannel = EventChannel('com.yuyu.dev/lifecycle');
 
-  static Stream<String> get onResume => _lifecycleChannel
-      .receiveBroadcastStream()
-      .map((e) => e as String);
+  static Stream<String> get onResume =>
+      _lifecycleChannel.receiveBroadcastStream().map((e) => e as String);
 
   static Future<GameTarget?> findGame() async {
-    final result =
-        await _channel.invokeMethod<Map<dynamic, dynamic>>('findGame');
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'findGame',
+    );
     return result == null ? null : GameTarget.fromMap(result);
   }
 
-  static Future<bool> storageGranted() async {
-    final result = await _channel.invokeMethod<bool>('storageGranted');
-    return result ?? false;
+  /// Reads the native cached result. This never opens a shell or prompts for root.
+  static Future<String> rootState() async {
+    return await _channel.invokeMethod<String>('rootState') ?? 'unknown';
   }
 
-  static Future<void> openStorageSettings() async {
-    await _channel.invokeMethod<void>('openStorageSettings');
-  }
-
-  static Future<String> shizukuState() async {
-    final result = await _channel.invokeMethod<String>('shizukuState');
-    return result ?? 'unavailable';
-  }
-
-  static Future<void> requestShizukuPermission() async {
-    await _channel.invokeMethod<void>('requestShizukuPermission');
-  }
-
-  static Future<void> bindShizuku() async {
-    await _channel.invokeMethod<void>('bindShizuku');
+  /// Called only from an explicit user action; completes after authorization.
+  static Future<String> requestRootAccess() async {
+    return await _channel.invokeMethod<String>('requestRootAccess') ?? 'error';
   }
 
   static Future<DownloadResult> downloadFile(String url, String path) async {
     try {
-      final result = await _channel
-          .invokeMethod<bool>('downloadFile', {'url': url, 'path': path})
-          .timeout(const Duration(minutes: 5));
+      final result = await _channel.invokeMethod<bool>('downloadFile', {
+        'url': url,
+        'path': path,
+      });
       if (result == true) {
         return const DownloadResult(ok: true);
       }
-      return const DownloadResult(ok: false, error: 'Native download returned false');
+      return const DownloadResult(
+        ok: false,
+        error: 'Native download returned false',
+      );
     } on PlatformException catch (e) {
       return DownloadResult(ok: false, error: e.message);
     } catch (e) {
@@ -68,16 +60,19 @@ class EngineService {
 
   static Future<DownloadResult> unzip(String source, String target) async {
     try {
-      final result = await _channel
-          .invokeMethod<bool>(
-            'unzip',
-            {'source': source, 'target': target},
-          )
-          .timeout(const Duration(minutes: 5));
+      // Native code owns operation completion and rollback. A Dart timeout
+      // would leave native writes running while the UI starts another operation.
+      final result = await _channel.invokeMethod<bool>('unzip', {
+        'source': source,
+        'target': target,
+      });
       if (result == true) {
         return const DownloadResult(ok: true);
       }
-      return const DownloadResult(ok: false, error: 'Native unzip returned false');
+      return const DownloadResult(
+        ok: false,
+        error: 'Native unzip returned false',
+      );
     } on PlatformException catch (e) {
       return DownloadResult(ok: false, error: e.message);
     } catch (e) {
@@ -85,19 +80,11 @@ class EngineService {
     }
   }
 
-  static Future<bool> deleteFolder(String path) async {
-    final result = await _channel.invokeMethod<bool>(
-      'deleteFolder',
-      {'path': path},
-    );
-    return result ?? false;
-  }
-
   static Future<bool> deleteFiles(List<String> paths) async {
     if (paths.isEmpty) return true;
-    final result = await _channel
-        .invokeMethod<bool>('deleteFiles', {'paths': paths})
-        .timeout(const Duration(minutes: 2));
+    final result = await _channel.invokeMethod<bool>('deleteFiles', {
+      'paths': paths,
+    });
     return result ?? false;
   }
 
@@ -113,16 +100,17 @@ class EngineService {
   }
 
   static Future<void> clearRepairMarkers(
-      String assetsDir, String dataDir) async {
-    await _channel.invokeMethod<void>(
-      'clearRepairMarkers',
-      {'assetsDir': assetsDir, 'dataDir': dataDir},
-    );
+    String assetsDir,
+    String dataDir,
+  ) async {
+    await _channel.invokeMethod<void>('clearRepairMarkers', {
+      'assetsDir': assetsDir,
+      'dataDir': dataDir,
+    });
   }
 
   static Future<Directory> cacheDir() async {
-    final base = await getExternalStorageDirectory();
-    return Directory(
-        '${base?.path ?? '/storage/emulated/0/Android/data/com.yuyu.dev/files'}/skin_cache');
+    final base = await getTemporaryDirectory();
+    return Directory('${base.path}/skin_cache');
   }
 }

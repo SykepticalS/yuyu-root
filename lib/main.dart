@@ -34,7 +34,7 @@ class _AppRoot extends StatelessWidget {
     final theme = context.watch<ThemeController>();
 
     return MaterialApp(
-      title: 'Yuyu',
+      title: 'Yuyu Root',
       debugShowCheckedModeBanner: false,
       themeMode: theme.mode,
       theme: buildAppTheme(),

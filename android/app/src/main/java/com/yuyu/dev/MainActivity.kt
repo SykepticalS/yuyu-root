@@ -1,9 +1,7 @@
 package com.yuyu.dev
 
-import android.os.Bundle
 import com.yuyu.dev.engine.GameTarget
 import com.yuyu.dev.engine.YuyuEngine
-import com.yuyu.dev.shizuku.ShizukuManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -14,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity() {
 
@@ -44,30 +43,17 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "findGame" -> scope.launch {
-                    runCatching { YuyuEngine.findGame() }
+                    runCatching { withContext(Dispatchers.IO) { YuyuEngine.findGame() } }
                         .onSuccess { result.success(gameToMap(it)) }
                         .onFailure { result.error("ENGINE", it.message, null) }
                 }
 
-                "storageGranted" -> result.success(YuyuEngine.storageGranted())
+                "rootState" -> result.success(YuyuEngine.rootState())
 
-                "openStorageSettings" -> {
-                    YuyuEngine.openStorageSettings()
-                    result.success(true)
-                }
-
-                "shizukuState" -> result.success(shizukuStateName())
-
-                "requestShizukuPermission" -> {
-                    YuyuEngine.run {
-                        ShizukuManager.requestPermission(this@MainActivity)
-                    }
-                    result.success(true)
-                }
-
-                "bindShizuku" -> {
-                    ShizukuManager.bind(applicationContext)
-                    result.success(true)
+                "requestRootAccess" -> scope.launch {
+                    runCatching { YuyuEngine.requestRootAccess() }
+                        .onSuccess { result.success(it) }
+                        .onFailure { result.error("ROOT", it.message, null) }
                 }
 
                 "downloadFile" -> scope.launch {
@@ -92,17 +78,6 @@ class MainActivity : FlutterActivity() {
                     runCatching { YuyuEngine.unzip(File(source), File(target)) }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("UNZIP", it.message, null) }
-                }
-
-                "deleteFolder" -> scope.launch {
-                    val path = call.argument<String>("path") ?: ""
-                    if (path.isBlank()) {
-                        result.error("ARGS", "path is required", null)
-                        return@launch
-                    }
-                    runCatching { YuyuEngine.deleteFolder(File(path)) }
-                        .onSuccess { result.success(true) }
-                        .onFailure { result.error("DELETE", it.message, null) }
                 }
 
                 "deleteFiles" -> scope.launch {
@@ -138,13 +113,7 @@ class MainActivity : FlutterActivity() {
                         return@launch
                     }
                     runCatching {
-                        YuyuEngine.clearRepairMarkers(
-                            GameTarget(
-                                packageName = "",
-                                assetsDir = File(assetsDir),
-                                dataDir = File(dataDir)
-                            )
-                        )
+                        YuyuEngine.clearRepairMarkers(File(assetsDir), File(dataDir))
                     }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("MARKERS", it.message, null) }
@@ -155,27 +124,16 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        ShizukuManager.init(applicationContext)
-    }
-
     override fun onResume() {
         super.onResume()
-        // Tell Flutter the app is in foreground so it can re-check storage/env.
+        // Tell Flutter the app is in foreground so it can refresh cached permission state and the installed game.
         resumeEventSink?.success("resume")
     }
 
     override fun onDestroy() {
+        resumeEventSink = null
         scope.cancel()
         super.onDestroy()
-    }
-
-    private fun shizukuStateName(): String = when (ShizukuManager.state) {
-        ShizukuManager.State.Bound -> "bound"
-        ShizukuManager.State.Idle -> "idle"
-        ShizukuManager.State.NoPermission -> "no_permission"
-        ShizukuManager.State.Unavailable -> "unavailable"
     }
 
     private fun gameToMap(game: GameTarget?): Map<String, String>? =

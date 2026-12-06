@@ -39,8 +39,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.yuyu.dev"
-        minSdk = 24
+        applicationId = "com.sykeptical.yuyu.root"
+        minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode flutter.versionCode
         versionName flutter.versionName
@@ -52,18 +52,14 @@ android {
         }
     }
 
-    buildFeatures {
-        aidl = true
-    }
-
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
 
 dependencies {
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("com.github.topjohnwu.libsu:core:6.0.0")
+    testImplementation("junit:junit:4.13.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")

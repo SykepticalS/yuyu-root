@@ -1,147 +1,31 @@
 package com.yuyu.dev.engine
 
 import android.content.Context
-import android.os.Build
 import android.os.Environment
-import android.os.Process
-import android.provider.Settings
-import com.yuyu.dev.shizuku.IUnzipService
-import com.yuyu.dev.shizuku.ShizukuManager
+import com.yuyu.dev.root.PathPolicy
+import com.yuyu.dev.root.RootAccess
+import com.yuyu.dev.root.RootScripts
+import com.yuyu.dev.root.SafeArchive
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipFile
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
 data class GameTarget(
     val packageName: String,
     val assetsDir: File,
-    val dataDir: File
+    val dataDir: File,
+    val uid: Int,
+    val externalRoot: File,
+    val privateRoot: File
 )
 
-sealed interface ExtractionStrategy {
-    suspend fun unzip(source: File, target: File)
-    suspend fun deleteFolder(path: File)
-    suspend fun deleteFiles(paths: List<File>)
-}
-
-class DirectStrategy : ExtractionStrategy {
-    override suspend fun unzip(source: File, target: File) = withContext(Dispatchers.IO) {
-        if (!source.isFile || source.length() <= 0L) {
-            throw IllegalStateException("Source file not found or empty")
-        }
-        target.mkdirs()
-        val canonicalTarget = target.canonicalPath
-        val maxEntries = 10_000
-        val maxTotalUncompressed = 512L * 1024 * 1024 // 512 MB
-        var entries = 0
-        var totalUncompressed = 0L
-        // ZipFile reads the central directory first, so a truncated or
-        // incomplete archive fails here instead of extracting a partial set.
-        ZipFile(source).use { zf ->
-            val archiveEntries = zf.entries()
-            while (archiveEntries.hasMoreElements()) {
-                val entry = archiveEntries.nextElement()
-                entries++
-                if (entries > maxEntries) {
-                    throw SecurityException("Too many zip entries")
-                }
-                val entryName = entry.name
-                if (entryName.contains("..") || entryName.startsWith("/") ||
-                    entryName.startsWith("\\") || File(entryName).isAbsolute
-                ) {
-                    throw SecurityException("Illegal zip entry: $entryName")
-                }
-                val outFile = File(target, entryName).canonicalFile
-                if (!outFile.path.startsWith(canonicalTarget + File.separator) &&
-                    outFile.path != canonicalTarget
-                ) {
-                    throw SecurityException("Zip entry '$entryName' attempts path traversal")
-                }
-                if (entry.isDirectory) {
-                    outFile.mkdirs()
-                    continue
-                }
-                outFile.parentFile?.mkdirs()
-                var written = 0L
-                zf.getInputStream(entry).use { input ->
-                    FileOutputStream(outFile).use { out ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var read = input.read(buffer)
-                        while (read > 0) {
-                            totalUncompressed += read
-                            if (totalUncompressed > maxTotalUncompressed) {
-                                throw SecurityException("Zip exceeds maximum uncompressed size")
-                            }
-                            out.write(buffer, 0, read)
-                            written += read
-                            read = input.read(buffer)
-                        }
-                    }
-                }
-                if (entry.size >= 0L && written != entry.size) {
-                    throw IllegalStateException(
-                        "Incomplete entry '$entryName': expected ${entry.size} bytes, wrote $written"
-                    )
-                }
-            }
-        }
-    }
-
-    override suspend fun deleteFolder(path: File) {
-        withContext(Dispatchers.IO) { path.deleteRecursively() }
-    }
-
-    override suspend fun deleteFiles(paths: List<File>) {
-        withContext(Dispatchers.IO) {
-            paths.forEach { path -> runCatching { if (path.exists()) path.delete() } }
-        }
-    }
-}
-
-class ShizukuStrategy(
-    private val awaitService: suspend () -> IUnzipService
-) : ExtractionStrategy {
-
-    override suspend fun unzip(source: File, target: File) {
-        val service = awaitService()
-        val done = CompletableDeferred<Result<Unit>>()
-        val callback = object : com.yuyu.dev.shizuku.IUnzipCallback.Stub() {
-            override fun onProgress(progress: Int, currentFile: String?) {}
-            override fun onComplete() { done.complete(Result.success(Unit)) }
-            override fun onError(message: String?) {
-                done.complete(Result.failure(IllegalStateException(message ?: "unzip failed")))
-            }
-        }
-        service.unzip(source.absolutePath, target.absolutePath, callback)
-        val result = withTimeoutOrNull(300_000L) {
-            done.await()
-        } ?: throw IllegalStateException("Shizuku unzip timed out")
-        result.getOrThrow()
-    }
-
-    override suspend fun deleteFolder(path: File) {
-        withTimeoutOrNull(60_000L) {
-            awaitService().deleteFolder(path.absolutePath)
-        } ?: throw IllegalStateException("Shizuku delete timed out")
-    }
-
-    override suspend fun deleteFiles(paths: List<File>) {
-        withTimeoutOrNull(60_000L) {
-            val service = awaitService()
-            paths.forEach { path -> runCatching { service.deleteFolder(path.absolutePath) } }
-        } ?: throw IllegalStateException("Shizuku delete timed out")
-    }
-}
-
 object YuyuEngine {
-
     private val supportedPackages = listOf(
         "com.mobile.legends", "com.vng.mlbbvn", "com.mobilelegends.hwag",
         "com.mobilelegends.mi", "com.hhgame.mlbbvn", "com.mobile.legends.usa",
@@ -150,192 +34,159 @@ object YuyuEngine {
         "com.mobiin.gp"
     )
 
-    @Volatile
-    private var appContext: Context? = null
-
+    private lateinit var appContext: Context
     private val client = OkHttpClient.Builder()
+        .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.MINUTES)
         .build()
 
     fun init(context: Context) {
         appContext = context.applicationContext
-        ShizukuManager.init(context)
     }
 
-    private fun strategy(): ExtractionStrategy =
-        if (ShizukuManager.service != null) {
-            ShizukuStrategy { ShizukuManager.awaitService() }
-        } else {
-            DirectStrategy()
-        }
+    fun rootState(): String = RootAccess.state
+    suspend fun requestRootAccess(): String = RootAccess.request(appContext)
 
+    /** PackageManager and Android's current-user storage root are the trust boundary. */
     fun findGame(): GameTarget? {
-        val ctx = appContext ?: return null
-        val pm = ctx.packageManager
         for (pkg in supportedPackages) {
-            val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: continue
-            val assets = File("/storage/emulated/0/Android/data/$pkg/files/dragon2017/assets")
-            val data = File(info.dataDir, "files/dragon2017/assets")
-            return GameTarget(pkg, assets, data)
+            val info = runCatching { appContext.packageManager.getApplicationInfo(pkg, 0) }
+                .getOrNull() ?: continue
+            val external = Environment.getExternalStorageDirectory()
+            val privateRoot = File(info.dataDir)
+            return GameTarget(
+                pkg,
+                File(external, "Android/data/$pkg/files/dragon2017/assets"),
+                File(privateRoot, "files/dragon2017/assets"),
+                info.uid,
+                external,
+                privateRoot
+            )
         }
         return null
     }
 
-    suspend fun downloadFile(url: String, dest: File): Boolean = withContext(Dispatchers.IO) {
-        if (dest.exists() && dest.length() > 0) {
-            // Validate zip signature if it looks like a zip
-            if (runCatching {
-                    FileInputStream(dest).use { fis ->
-                        val sig = ByteArray(4)
-                        if (fis.read(sig) != 4) return@runCatching false
-                        sig[0] == 0x50.toByte() && sig[1] == 0x4B.toByte()
-                    }
-                }.getOrDefault(false)) {
-                return@withContext true
-            } else if (dest.length() > 0) {
-                // Try to re-download if invalid
-            }
-        }
-        runCatching {
-            val request = Request.Builder().url(url).build()
+    private fun game(): GameTarget = findGame()
+        ?: throw IllegalStateException("Mobile Legends is not installed for this Android user")
+
+    private fun cacheFile(file: File): File =
+        PathPolicy.localFile(File(appContext.cacheDir, "skin_cache"), file)
+
+    suspend fun downloadFile(url: String, destination: File): Boolean = withContext(Dispatchers.IO) {
+        val dest = cacheFile(destination)
+        if (dest.isFile && runCatching { SafeArchive.inspect(dest) }.isSuccess) return@withContext true
+        val request = Request.Builder().url(url).build()
+        require(request.url.isHttps) { "Asset downloads must use HTTPS" }
+        check(dest.parentFile!!.isDirectory || dest.parentFile!!.mkdirs()) { "Cannot create skin cache" }
+        val temporary = cacheFile(File(dest.parentFile, "${dest.name}.tmp"))
+        try {
             client.newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code}" }
-
-                val body = response.body
-                    ?: throw IllegalStateException("Response body is null")
-
-                val contentLength = body.contentLength()
-                if (contentLength > 0 && contentLength > 200L * 1024 * 1024) {
-                    throw IllegalStateException("File too large")
-                }
-                dest.parentFile?.mkdirs()
-                val tmpFile = File(dest.parent, "${dest.name}.tmp")
-
-                try {
-                    FileOutputStream(tmpFile).use { output ->
-                        body.byteStream().use { input ->
-                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                            var total: Long = 0
-                            var read = input.read(buffer)
-                            while (read > 0) {
-                                total += read
-                                if (total > 200L * 1024 * 1024) {
-                                    throw IllegalStateException("File too large")
-                                }
-                                output.write(buffer, 0, read)
-                                read = input.read(buffer)
-                            }
+                val body = response.body ?: error("Response body is empty")
+                val expected = body.contentLength()
+                require(expected <= SafeArchive.MAX_DOWNLOAD_BYTES) { "Download is too large" }
+                var total = 0L
+                FileOutputStream(temporary).use { output ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (count == 0) continue
+                            total += count
+                            require(total <= SafeArchive.MAX_DOWNLOAD_BYTES) { "Download is too large" }
+                            output.write(buffer, 0, count)
                         }
                     }
-                    if (contentLength > 0 && tmpFile.length() != contentLength) {
-                        tmpFile.delete()
-                        throw IllegalStateException(
-                            "Incomplete download: expected $contentLength bytes, got ${tmpFile.length()}"
-                        )
-                    }
-                    if (tmpFile.length() == 0L) {
-                        tmpFile.delete()
-                        throw IllegalStateException("Downloaded file is empty")
-                    }
-                    // Validate zip signature
-                    val validZip = FileInputStream(tmpFile).use { fis ->
-                        val sig = ByteArray(4)
-                        if (fis.read(sig) != 4) return@use false
-                        sig[0] == 0x50.toByte() && sig[1] == 0x4B.toByte()
-                    }
-                    if (!validZip) {
-                        tmpFile.delete()
-                        throw IllegalStateException("Downloaded file is not a valid zip")
-                    }
-                    if (dest.exists()) dest.delete()
-                    tmpFile.renameTo(dest)
-                } catch (e: Exception) {
-                    tmpFile.delete()
-                    throw e
                 }
+                check(total > 0 && (expected < 0 || total == expected)) { "Download is empty or incomplete" }
+                SafeArchive.inspect(temporary)
+                check(temporary.renameTo(dest)) { "Cannot save downloaded archive" }
             }
-        }.isSuccess
-    }
-
-    suspend fun unzip(source: File, target: File) =
-        strategy().unzip(source, target)
-
-    suspend fun deleteFolder(path: File) =
-        strategy().deleteFolder(path)
-
-    suspend fun deleteFiles(paths: List<File>) =
-        strategy().deleteFiles(paths)
-
-    fun listZipEntries(zip: File): List<Pair<String, Long>> {
-        if (!zip.isFile || zip.length() <= 0L) return emptyList()
-        return runCatching {
-            ZipFile(zip).use { zf ->
-                val result = mutableListOf<Pair<String, Long>>()
-                val entries = zf.entries()
-                var count = 0
-                while (entries.hasMoreElements()) {
-                    val entry = entries.nextElement()
-                    count++
-                    if (count > 10_000) break
-                    if (entry.isDirectory) continue
-                    result.add(entry.name to entry.size)
-                }
-                result
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    suspend fun clearRepairMarkers(game: GameTarget) {
-        val configDir = game.dataDir.parentFile ?: game.dataDir
-        val markers = listOf(
-            File(game.assetsDir.parentFile ?: game.dataDir, "config.ini"),
-            File(configDir, "dragon2017/config.ini"),
-            File(game.dataDir, "config.ini")
-        ).filter { it.exists() }
-        if (markers.isNotEmpty()) runCatching { strategy().deleteFiles(markers) }
-    }
-
-    fun storageGranted(): Boolean {
-        val ctx = appContext ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ctx.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
+            true
+        } finally {
+            temporary.delete()
         }
     }
 
-    fun openStorageSettings() {
-        val ctx = appContext ?: return
+    suspend fun listZipEntries(source: File): List<Pair<String, Long>> = withContext(Dispatchers.IO) {
+        val zip = cacheFile(source)
+        if (!zip.exists()) return@withContext emptyList()
+        SafeArchive.inspect(zip).filter { !it.directory }.map { it.name to it.size }
+    }
 
-        val directIntent = android.content.Intent(
-            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
+    suspend fun unzip(source: File, target: File) = withContext(Dispatchers.IO) {
+        val selected = game()
+        require(target.absolutePath == selected.assetsDir.absolutePath) { "Unrecognized game asset target" }
+        val zip = cacheFile(source)
+        val operations = File(appContext.cacheDir, "root_operations")
+        check(operations.isDirectory || operations.mkdirs()) { "Cannot create operation workspace" }
+        val transaction = Files.createTempDirectory(operations.toPath(), "txn-").toFile()
+        val staging = File(transaction, "new").apply { check(mkdir()) }
+        File(transaction, "backup").apply { check(mkdir()) }
+        val started = File(transaction, "started").apply { check(mkdir()) }
+        try {
+            // Complete validation and extraction before requesting root or touching game files.
+            val files = SafeArchive.extract(zip, staging).map { it.name }
+            val script = File(transaction, "install.sh")
+            script.writeText(
+                RootScripts.install(
+                    selected.externalRoot,
+                    PathPolicy.relativeTo(selected.externalRoot, selected.assetsDir),
+                    selected.uid,
+                    transaction,
+                    files,
+                    UUID.randomUUID().toString()
+                )
+            )
+            RootAccess.run(appContext) { shell -> RootAccess.execute(shell, script) }
+            check(File(transaction, "complete").isFile) { "Root operation did not confirm completion" }
+        } finally {
+            // Do not discard backups if a shell/process failure prevented rollback.
+            val safeToClean = File(transaction, "complete").exists() ||
+                File(transaction, "rollback-complete").exists() || started.listFiles()?.isEmpty() == true
+            if (safeToClean) transaction.deleteRecursively()
+        }
+    }
+
+    suspend fun deleteFiles(paths: List<File>) {
+        if (paths.isEmpty()) return
+        require(paths.size <= SafeArchive.MAX_ENTRIES) { "Too many cleanup paths" }
+        val selected = withContext(Dispatchers.IO) { game() }
+        // Every path must be an asset below this exact installed game's assets root.
+        val relative = paths.map {
+            PathPolicy.relativeTo(selected.assetsDir, it)
+            PathPolicy.relativeTo(selected.externalRoot, it)
+        }.distinct()
+        runScript(RootScripts.deleteFiles(selected.externalRoot, relative))
+    }
+
+    suspend fun clearRepairMarkers(assetsDir: File, dataDir: File) {
+        val selected = withContext(Dispatchers.IO) { game() }
+        require(assetsDir.absolutePath == selected.assetsDir.absolutePath &&
+            dataDir.absolutePath == selected.dataDir.absolutePath) { "Unrecognized game target" }
+        // Recompute known marker paths. Never accept an arbitrary private path from Flutter.
+        val externalMarker = File(selected.assetsDir.parentFile, "config.ini")
+        val privateMarkers = listOf(
+            "files/dragon2017/config.ini",
+            "files/dragon2017/assets/config.ini"
         )
-            .setData(android.net.Uri.parse("package:${ctx.packageName}"))
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        val script = RootScripts.deleteFiles(
+            selected.externalRoot,
+            listOf(PathPolicy.relativeTo(selected.externalRoot, externalMarker))
+        ) + RootScripts.deleteFiles(selected.privateRoot, privateMarkers)
+        runScript(script)
+    }
 
-        val listIntent = android.content.Intent(
-            Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION
-        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        val appInfoIntent = android.content.Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-        )
-            .setData(android.net.Uri.parse("package:${ctx.packageName}"))
-            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        val pm = ctx.packageManager
-        when {
-            directIntent.resolveActivity(pm) != null ->
-                runCatching { ctx.startActivity(directIntent) }
-                    .onFailure { runCatching { ctx.startActivity(listIntent) }
-                        .onFailure { ctx.startActivity(appInfoIntent) } }
-            listIntent.resolveActivity(pm) != null ->
-                runCatching { ctx.startActivity(listIntent) }
-                    .onFailure { ctx.startActivity(appInfoIntent) }
-            else ->
-                runCatching { ctx.startActivity(appInfoIntent) }
+    private suspend fun runScript(contents: String) = withContext(Dispatchers.IO) {
+        val script = File.createTempFile("yuyu-root-", ".sh", appContext.cacheDir)
+        try {
+            script.writeText(contents)
+            RootAccess.run(appContext) { shell -> RootAccess.execute(shell, script) }
+        } finally {
+            script.delete()
         }
     }
 }

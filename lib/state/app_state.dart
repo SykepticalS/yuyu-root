@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/lumina_api.dart';
 import '../models/models.dart';
+import '../services/asset_path.dart';
 import '../services/engine_service.dart';
 
 class OperationState {
@@ -47,17 +48,16 @@ class OperationState {
     int? stepTotal,
     String? stepLabel,
     String? activeKey,
-  }) =>
-      OperationState(
-        running: running ?? this.running,
-        message: message ?? this.message,
-        done: done ?? this.done,
-        total: total ?? this.total,
-        step: step ?? this.step,
-        stepTotal: stepTotal ?? this.stepTotal,
-        stepLabel: stepLabel ?? this.stepLabel,
-        activeKey: activeKey ?? this.activeKey,
-      );
+  }) => OperationState(
+    running: running ?? this.running,
+    message: message ?? this.message,
+    done: done ?? this.done,
+    total: total ?? this.total,
+    step: step ?? this.step,
+    stepTotal: stepTotal ?? this.stepTotal,
+    stepLabel: stepLabel ?? this.stepLabel,
+    activeKey: activeKey ?? this.activeKey,
+  );
 }
 
 class AppState extends ChangeNotifier {
@@ -78,8 +78,9 @@ class AppState extends ChangeNotifier {
   OperationState get operation => _operation;
 
   GameTarget? _game;
-  bool _storageGranted = false;
-  String _shizukuState = 'unavailable';
+  String _rootState = 'unknown';
+  bool _requestingRoot = false;
+  String? _environmentError;
 
   StreamSubscription<String>? _resumeSub;
 
@@ -91,8 +92,36 @@ class AppState extends ChangeNotifier {
   List<Favorite> get favorites => _favorites;
   int get restoreTargetCount => _restoreTargets().length;
   GameTarget? get game => _game;
-  bool get storageGranted => _storageGranted;
-  String get shizukuState => _shizukuState;
+  String get rootState => _rootState;
+  bool get requestingRoot => _requestingRoot;
+  String? get environmentError => _environmentError;
+
+  String get rootStateLabel => _requestingRoot
+      ? 'Waiting for authorization'
+      : switch (_rootState) {
+          'granted' => 'Granted',
+          'denied' => 'Denied',
+          'unavailable' => 'Root unavailable',
+          'error' => 'Check failed',
+          _ => 'Not checked',
+        };
+
+  String get rootAccessMessage => switch (_rootState) {
+    'granted' =>
+      'Root was granted at the last check. Each file operation '
+          'checks access again and closes its shell when finished.',
+    'denied' =>
+      'Allow Yuyu Root in your root manager, then tap '
+          'Request root access again.',
+    'unavailable' =>
+      'A working root installation is required. Check that '
+          'your root manager allows apps to use su, then try again.',
+    'error' =>
+      'Root access could not be checked. Check your root manager '
+          'and try again.',
+    _ =>
+      'Tap Request root access and approve the request in your root manager.',
+  };
 
   List<CosmeticItem> cosmetics(CosmeticCategory category) =>
       _cosmetics[category] ?? const [];
@@ -100,19 +129,13 @@ class AppState extends ChangeNotifier {
   bool isCosmeticLoading(CosmeticCategory category) =>
       _cosmeticLoading[category] ?? false;
 
-  String? cosmeticError(CosmeticCategory category) =>
-      _cosmeticError[category];
+  String? cosmeticError(CosmeticCategory category) => _cosmeticError[category];
 
   bool isCosmeticInjected(CosmeticCategory category, String title) =>
       _injectedCosmetics.contains(_cosmeticKey(category, title));
 
-  bool get isReady {
-    if (_game == null || !_storageGranted) return false;
-    if (_needsShizuku && _shizukuState != 'bound') return false;
-    return true;
-  }
-
-  bool get _needsShizuku => Platform.isAndroid;
+  bool get isReady =>
+      _game != null && _rootState == 'granted' && !_requestingRoot;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -158,26 +181,52 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshEnv() async {
-    _game = await EngineService.findGame();
-    _storageGranted = await EngineService.storageGranted();
-    _shizukuState = await EngineService.shizukuState();
+    try {
+      _game = await EngineService.findGame();
+      // Cached status only: startup and resume never request root themselves.
+      _rootState = await EngineService.rootState();
+      _environmentError = null;
+    } catch (e) {
+      _rootState = 'error';
+      _environmentError = _msg(e);
+    }
     notifyListeners();
   }
 
-  Future<void> requestShizukuPermission() async {
-    await EngineService.requestShizukuPermission();
-    await Future<void>.delayed(const Duration(seconds: 1));
-    await refreshEnv();
+  Future<void> requestRootAccess() async {
+    if (_requestingRoot || _operation.running) return;
+    _requestingRoot = true;
+    _environmentError = null;
+    notifyListeners();
+    try {
+      _rootState = await EngineService.requestRootAccess();
+      _game = await EngineService.findGame();
+    } catch (e) {
+      _rootState = 'error';
+      _environmentError = _msg(e);
+    } finally {
+      _requestingRoot = false;
+      notifyListeners();
+    }
   }
 
-  Future<void> bindShizuku() async {
-    await EngineService.bindShizuku();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    await refreshEnv();
+  bool _checkReady() {
+    if (isReady) return true;
+    _operation = OperationState(
+      message: _game == null
+          ? 'Failed: Mobile Legends is not installed or could not be detected.'
+          : 'Failed: grant root access in Setup & Restore before continuing.',
+    );
+    notifyListeners();
+    return false;
   }
 
-  Future<void> grantStorage() async {
-    await EngineService.openStorageSettings();
+  Future<void> _refreshRootAfterFailure() async {
+    try {
+      _rootState = await EngineService.rootState();
+    } catch (_) {
+      _rootState = 'error';
+    }
   }
 
   void dismissOperation() {
@@ -205,16 +254,23 @@ class AppState extends ChangeNotifier {
   bool isFavorite(int heroId, String skinName) =>
       _favorites.any((f) => f.heroId == heroId && f.skinName == skinName);
 
-  Future<void> addFavorite(HeroEntry hero, String skinName, String image, String sc) async {
+  Future<void> addFavorite(
+    HeroEntry hero,
+    String skinName,
+    String image,
+    String sc,
+  ) async {
     if (isFavorite(hero.heroInfo.id, skinName)) return;
     _favorites.removeWhere((f) => f.heroId == hero.heroInfo.id);
-    _favorites.add(Favorite(
-      heroName: hero.heroInfo.name,
-      heroId: hero.heroInfo.id,
-      skinName: skinName,
-      skinImage: image,
-      skinSc: sc,
-    ));
+    _favorites.add(
+      Favorite(
+        heroName: hero.heroInfo.name,
+        heroId: hero.heroInfo.id,
+        skinName: skinName,
+        skinImage: image,
+        skinSc: sc,
+      ),
+    );
     notifyListeners();
     await _saveFavorites();
   }
@@ -233,8 +289,8 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  String _safeName(Favorite fav) =>
-      '${fav.heroName}-${fav.skinName}'.replaceAll(RegExp(r'[^A-Za-z0-9._\-]'), '_');
+  String _safeName(Favorite fav) => '${fav.heroName}-${fav.skinName}'
+      .replaceAll(RegExp(r'[^A-Za-z0-9._\-]'), '_');
 
   Future<File> _cachedZip(Favorite fav) async {
     final cache = await EngineService.cacheDir();
@@ -302,7 +358,7 @@ class AppState extends ChangeNotifier {
   bool isActiveSkin(int heroId, String skinName) =>
       _manifest.any((m) => m.heroId == heroId && m.skinName == skinName);
 
-  Future<void> _injectFavorite(
+  Future<String?> _injectFavorite(
     Favorite fav, {
     required int index,
     required int count,
@@ -329,7 +385,6 @@ class AppState extends ChangeNotifier {
 
     final zip = await _cachedZip(fav);
     final entries = <String>[];
-    var extractionStarted = false;
 
     try {
       var zipEntries = zip.existsSync()
@@ -354,38 +409,61 @@ class AppState extends ChangeNotifier {
         throw 'Downloaded file is not a valid zip for ${fav.skinName}';
       }
       entries.addAll(zipEntries.map((e) => e.$1));
+      if (entries.any((path) => !isSafeAssetPath(path))) {
+        throw 'Archive contains an unsafe asset path';
+      }
 
       report(3, 'Extracting files');
-      extractionStarted = true;
       final uz = await EngineService.unzip(zip.path, game.assetsDir);
       if (!uz.ok) {
         throw 'Extraction failed for ${fav.skinName}'
             '${uz.error != null ? ': ${uz.error}' : ''}';
       }
+    } catch (e) {
+      // Native extraction owns rollback. Never turn archive names into root
+      // deletion requests after an extraction failure or refused validation.
+      await _deleteCachedZip(zip);
+      rethrow;
+    }
 
-      report(4, 'Cleaning up old files');
+    report(4, 'Cleaning up old files');
+    String? warning;
+    var trackedFiles = entries;
+    try {
       await _removeStaleFiles(game, fav.heroId, entries);
-
-      _recordInjected(InjectedSkin(
+    } catch (e) {
+      // The new files were installed successfully. Keep both sets in the
+      // manifest so a later injection can retry cleanup without losing them.
+      trackedFiles = {
+        ...entries,
+        ..._manifest
+            .where((m) => m.heroId == fav.heroId)
+            .expand((m) => m.files),
+      }.toList();
+      warning =
+          'Old-file cleanup failed: ${_msg(e)}. The new skin files were '
+          'kept; re-inject after fixing access to retry cleanup.';
+      await _refreshRootAfterFailure();
+    }
+    await _recordInjected(
+      InjectedSkin(
         heroName: fav.heroName,
         heroId: fav.heroId,
         skinName: fav.skinName,
         skinImage: fav.skinImage,
         skinSc: fav.skinSc,
-        files: entries,
-      ));
-      _addHistory(fav);
-    } catch (e) {
-      if (extractionStarted) {
-        await _deleteAssetFiles(game, entries);
-      }
-      await _deleteCachedZip(zip);
-      rethrow;
-    }
+        files: trackedFiles,
+      ),
+    );
+    await _addHistory(fav);
+    return warning;
   }
 
   Future<void> _removeStaleFiles(
-      GameTarget game, int heroId, List<String> newFiles) async {
+    GameTarget game,
+    int heroId,
+    List<String> newFiles,
+  ) async {
     final next = newFiles.toSet();
     final previous = _manifest
         .where((m) => m.heroId == heroId)
@@ -402,12 +480,19 @@ class AppState extends ChangeNotifier {
     await _deleteAssetFiles(game, stale);
   }
 
-  Future<void> _deleteAssetFiles(GameTarget game, Iterable<String> paths) async {
-    final list = paths.map((p) => '${game.assetsDir}/$p').toList();
+  Future<void> _deleteAssetFiles(
+    GameTarget game,
+    Iterable<String> paths,
+  ) async {
+    final relativePaths = paths.toList();
+    if (relativePaths.any((path) => !isSafeAssetPath(path))) {
+      throw StateError('Stored manifest contains an unsafe asset path');
+    }
+    final list = relativePaths.map((p) => '${game.assetsDir}/$p').toList();
     if (list.isEmpty) return;
-    try {
-      await EngineService.deleteFiles(list);
-    } catch (_) {}
+    if (!await EngineService.deleteFiles(list)) {
+      throw StateError('Native cleanup did not complete');
+    }
   }
 
   void _finishSingle(String message) {
@@ -422,8 +507,13 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  Future<void> injectSkin(HeroEntry hero, String skinName, String image, String sc) async {
-    if (_operation.running) return;
+  Future<void> injectSkin(
+    HeroEntry hero,
+    String skinName,
+    String image,
+    String sc,
+  ) async {
+    if (_operation.running || !_checkReady()) return;
     _operation = OperationState(
       running: true,
       message: 'Injecting $skinName...',
@@ -434,26 +524,40 @@ class AppState extends ChangeNotifier {
     try {
       await _acquireOpLock();
       try {
-        await _injectFavorite(Favorite(
-          heroName: hero.heroInfo.name,
-          heroId: hero.heroInfo.id,
-          skinName: skinName,
-          skinImage: image,
-          skinSc: sc,
-        ), index: 0, count: 1);
-        _finishSingle('Injected: $skinName');
+        final warning = await _injectFavorite(
+          Favorite(
+            heroName: hero.heroInfo.name,
+            heroId: hero.heroInfo.id,
+            skinName: skinName,
+            skinImage: image,
+            skinSc: sc,
+          ),
+          index: 0,
+          count: 1,
+        );
+        _finishSingle(
+          'Injected: $skinName${warning == null ? '' : '\nWarning: $warning'}',
+        );
       } finally {
         _releaseOpLock();
       }
     } catch (e) {
-      _operation = OperationState(running: false, message: 'Failed: ${_msg(e)}');
+      await _refreshRootAfterFailure();
+      _operation = OperationState(
+        running: false,
+        message: 'Failed: ${_msg(e)}',
+      );
     }
     notifyListeners();
   }
 
   Future<void> injectSkinToSkin(
-      HeroEntry hero, String fromSkin, String toSkin, String sc) async {
-    if (_operation.running) return;
+    HeroEntry hero,
+    String fromSkin,
+    String toSkin,
+    String sc,
+  ) async {
+    if (_operation.running || !_checkReady()) return;
     final label = '$fromSkin → $toSkin';
     _operation = OperationState(
       running: true,
@@ -465,25 +569,35 @@ class AppState extends ChangeNotifier {
     try {
       await _acquireOpLock();
       try {
-        await _injectFavorite(Favorite(
-          heroName: hero.heroInfo.name,
-          heroId: hero.heroInfo.id,
-          skinName: label,
-          skinImage: '',
-          skinSc: sc,
-        ), index: 0, count: 1);
-        _finishSingle('Injected: $label');
+        final warning = await _injectFavorite(
+          Favorite(
+            heroName: hero.heroInfo.name,
+            heroId: hero.heroInfo.id,
+            skinName: label,
+            skinImage: '',
+            skinSc: sc,
+          ),
+          index: 0,
+          count: 1,
+        );
+        _finishSingle(
+          'Injected: $label${warning == null ? '' : '\nWarning: $warning'}',
+        );
       } finally {
         _releaseOpLock();
       }
     } catch (e) {
-      _operation = OperationState(running: false, message: 'Failed: ${_msg(e)}');
+      await _refreshRootAfterFailure();
+      _operation = OperationState(
+        running: false,
+        message: 'Failed: ${_msg(e)}',
+      );
     }
     notifyListeners();
   }
 
   Future<void> injectSkinFromFavorite(Favorite fav) async {
-    if (_operation.running) return;
+    if (_operation.running || !_checkReady()) return;
     _operation = OperationState(
       running: true,
       message: 'Injecting ${fav.skinName}...',
@@ -494,22 +608,29 @@ class AppState extends ChangeNotifier {
     try {
       await _acquireOpLock();
       try {
-        await _injectFavorite(fav, index: 0, count: 1);
-        _finishSingle('Injected: ${fav.skinName}');
+        final warning = await _injectFavorite(fav, index: 0, count: 1);
+        _finishSingle(
+          'Injected: ${fav.skinName}${warning == null ? '' : '\nWarning: $warning'}',
+        );
       } finally {
         _releaseOpLock();
       }
     } catch (e) {
-      _operation = OperationState(running: false, message: 'Failed: ${_msg(e)}');
+      await _refreshRootAfterFailure();
+      _operation = OperationState(
+        running: false,
+        message: 'Failed: ${_msg(e)}',
+      );
     }
     notifyListeners();
   }
 
   Future<void> injectAllFavorites() async {
-    if (_operation.running || _favorites.isEmpty) return;
+    if (_operation.running || _favorites.isEmpty || !_checkReady()) return;
     final all = List<Favorite>.from(_favorites);
-    final pending =
-        all.where((f) => !isActiveSkin(f.heroId, f.skinName)).toList();
+    final pending = all
+        .where((f) => !isActiveSkin(f.heroId, f.skinName))
+        .toList();
     final skipped = all.length - pending.length;
 
     if (pending.isEmpty) {
@@ -537,25 +658,45 @@ class AppState extends ChangeNotifier {
     await _acquireOpLock();
     try {
       final failures = <String>[];
+      final warnings = <String>[];
       for (var i = 0; i < pending.length; i++) {
+        if (!isReady) {
+          failures.addAll(
+            pending
+                .skip(i)
+                .map(
+                  (fav) =>
+                      '${fav.skinName}: root access is no longer available',
+                ),
+          );
+          break;
+        }
         final fav = pending[i];
         try {
-          await _injectFavorite(fav, index: i, count: pending.length);
+          final warning = await _injectFavorite(
+            fav,
+            index: i,
+            count: pending.length,
+          );
+          if (warning != null) warnings.add('${fav.skinName}: $warning');
         } catch (e) {
+          await _refreshRootAfterFailure();
           failures.add('${fav.skinName}: ${_msg(e)}');
         }
       }
 
       final ok = pending.length - failures.length;
       final maxShow = 8;
-      final shown = failures.take(maxShow).join('\n');
-      final extra = failures.length > maxShow
-          ? '\n...and ${failures.length - maxShow} more'
+      final details = [...failures, ...warnings.map((w) => 'Warning: $w')];
+      final shown = details.take(maxShow).join('\n');
+      final extra = details.length > maxShow
+          ? '\n...and ${details.length - maxShow} more'
           : '';
       _operation = OperationState(
         running: false,
-        message: 'Injected $ok, skipped $skipped, failed ${failures.length}'
-            '${failures.isNotEmpty ? '\n$shown$extra' : ''}',
+        message:
+            'Injected $ok, skipped $skipped, failed ${failures.length}'
+            '${details.isNotEmpty ? '\n$shown$extra' : ''}',
         done: ok,
         total: pending.length,
         step: _injectStepCount,
@@ -569,7 +710,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> advancedRestore() async {
-    if (_operation.running) return;
+    if (_operation.running || !_checkReady()) return;
     final targets = _restoreTargets();
     if (targets.isEmpty) {
       _operation = const OperationState(
@@ -600,24 +741,49 @@ class AppState extends ChangeNotifier {
     await _acquireOpLock();
     try {
       await EngineService.clearRepairMarkers(game.assetsDir, game.dataDir);
-      var failures = 0;
+      final failures = <String>[];
+      final warnings = <String>[];
       for (var i = 0; i < targets.length; i++) {
+        if (!isReady) {
+          failures.addAll(
+            targets
+                .skip(i)
+                .map(
+                  (fav) =>
+                      '${fav.skinName}: root access is no longer available',
+                ),
+          );
+          break;
+        }
         try {
-          await _injectFavorite(targets[i], index: i, count: targets.length);
-        } catch (_) {
-          failures++;
+          final warning = await _injectFavorite(
+            targets[i],
+            index: i,
+            count: targets.length,
+          );
+          if (warning != null) warnings.add('${targets[i].skinName}: $warning');
+        } catch (e) {
+          await _refreshRootAfterFailure();
+          failures.add('${targets[i].skinName}: ${_msg(e)}');
         }
       }
+      final details = [...failures, ...warnings.map((w) => 'Warning: $w')];
       _operation = OperationState(
         running: false,
-        message: 'Advanced restore completed: '
-            '${targets.length - failures} ok, $failures failed',
-        done: targets.length - failures,
+        message:
+            'Advanced restore completed: '
+            '${targets.length - failures.length} ok, ${failures.length} failed'
+            '${details.isEmpty ? '' : '\n${details.take(8).join('\n')}'}'
+            '${details.length > 8 ? '\n...and ${details.length - 8} more' : ''}',
+        done: targets.length - failures.length,
         total: targets.length,
         step: _injectStepCount,
         stepTotal: _injectStepCount,
         stepLabel: 'Done',
       );
+    } catch (e) {
+      await _refreshRootAfterFailure();
+      _operation = OperationState(message: 'Failed: ${_msg(e)}');
     } finally {
       _releaseOpLock();
     }
@@ -651,13 +817,12 @@ class AppState extends ChangeNotifier {
     return byHero.values.toList();
   }
 
-  void _recordInjected(InjectedSkin injected) {
-    _manifest = _manifest
-            .where((m) => m.heroId != injected.heroId)
-            .toList() +
+  Future<void> _recordInjected(InjectedSkin injected) async {
+    _manifest =
+        _manifest.where((m) => m.heroId != injected.heroId).toList() +
         [injected];
     notifyListeners();
-    _saveManifest();
+    await _saveManifest();
   }
 
   Future<void> _saveManifest() async {
@@ -670,16 +835,18 @@ class AppState extends ChangeNotifier {
 
   List<History> get history => _history;
 
-  void _addHistory(Favorite fav) {
+  Future<void> _addHistory(Favorite fav) async {
     _history = [
       History(
-          heroName: fav.heroName,
-          skinName: fav.skinName,
-          timestamp: DateTime.now().millisecondsSinceEpoch),
+        heroName: fav.heroName,
+        skinName: fav.skinName,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ),
       ..._history.where(
-          (h) => !(h.heroName == fav.heroName && h.skinName == fav.skinName)),
+        (h) => !(h.heroName == fav.heroName && h.skinName == fav.skinName),
+      ),
     ].take(200).toList();
-    _saveHistory();
+    await _saveHistory();
   }
 
   Future<void> clearHistory() async {
@@ -744,25 +911,33 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> injectCosmetic(
-      CosmeticCategory category, CosmeticItem item) async {
-    if (_operation.running) return;
+    CosmeticCategory category,
+    CosmeticItem item,
+  ) async {
+    if (_operation.running || !_checkReady()) return;
     if (item.sc.isEmpty) {
       _operation = OperationState(
-          running: false,
-          message: 'Failed: no download URL for ${item.title}');
+        running: false,
+        message: 'Failed: no download URL for ${item.title}',
+      );
       notifyListeners();
       return;
     }
     final game = await EngineService.findGame();
     if (game == null) {
       _operation = OperationState(
-          running: false, message: 'Failed: Mobile Legends is not installed');
+        running: false,
+        message: 'Failed: Mobile Legends is not installed',
+      );
       notifyListeners();
       return;
     }
 
     _operation = OperationState(
-        running: true, message: 'Injecting ${item.title}...', total: 1);
+      running: true,
+      message: 'Injecting ${item.title}...',
+      total: 1,
+    );
     notifyListeners();
     try {
       await _acquireOpLock();
@@ -770,7 +945,8 @@ class AppState extends ChangeNotifier {
         final cache = await EngineService.cacheDir();
         await cache.create(recursive: true);
         final zip = File(
-            '${cache.path}/${category.id}_${_sanitizeFileName(item.title)}.zip');
+          '${cache.path}/${category.id}_${_sanitizeFileName(item.title)}.zip',
+        );
         if (!zip.existsSync() || zip.lengthSync() == 0) {
           final dl = await EngineService.downloadFile(item.sc, zip.path);
           if (!dl.ok) {
@@ -802,30 +978,43 @@ class AppState extends ChangeNotifier {
           throw 'Extraction failed for ${item.title}'
               '${uz.error != null ? ': ${uz.error}' : ''}';
         }
-        _injectedCosmetics = {..._injectedCosmetics, _cosmeticKey(category, item.title)};
+        _injectedCosmetics = {
+          ..._injectedCosmetics,
+          _cosmeticKey(category, item.title),
+        };
         await _saveInjectedCosmetics();
         _operation = OperationState(
-            running: false,
-            message: 'Injected: ${item.title}',
-            done: 1,
-            total: 1);
+          running: false,
+          message: 'Injected: ${item.title}',
+          done: 1,
+          total: 1,
+        );
       } finally {
         _releaseOpLock();
       }
     } catch (e) {
-      _operation = OperationState(running: false, message: 'Failed: ${_msg(e)}');
+      await _refreshRootAfterFailure();
+      _operation = OperationState(
+        running: false,
+        message: 'Failed: ${_msg(e)}',
+      );
     }
     notifyListeners();
   }
 
   Future<void> restoreCosmetic(
-      CosmeticCategory category, CosmeticItem item) async {
+    CosmeticCategory category,
+    CosmeticItem item,
+  ) async {
+    if (_operation.running) return;
     final key = _cosmeticKey(category, item.title);
     if (!_injectedCosmetics.contains(key)) return;
     _injectedCosmetics = {..._injectedCosmetics}..remove(key);
     await _saveInjectedCosmetics();
     _operation = OperationState(
-        running: false, message: 'Removed injected mark: ${item.title}');
+      running: false,
+      message: 'Removed injected mark: ${item.title}',
+    );
     notifyListeners();
   }
 
@@ -833,8 +1022,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       'injected_cosmetics',
-      jsonEncode(
-          _injectedCosmetics.map((k) => {'key': k}).toList()),
+      jsonEncode(_injectedCosmetics.map((k) => {'key': k}).toList()),
     );
   }
 
