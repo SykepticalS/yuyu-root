@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -34,6 +35,8 @@ void main() {
   late bool failExtraction;
   late bool failCleanup;
   late String archivePath;
+  Completer<bool>? pendingExtraction;
+  Completer<void>? extractionStarted;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -43,6 +46,8 @@ void main() {
     cachedStatus = 'granted';
     failExtraction = false;
     failCleanup = false;
+    pendingExtraction = null;
+    extractionStarted = null;
     archivePath = 'Art/android/old.unity3d';
     messenger.setMockMethodCallHandler(pathsChannel, (call) async {
       expect(call.method, 'getTemporaryDirectory');
@@ -69,6 +74,11 @@ void main() {
             [archivePath, 4],
           ];
         case 'unzip':
+          if (pendingExtraction != null) {
+            cachedStatus = 'unknown';
+            extractionStarted!.complete();
+            return pendingExtraction!.future;
+          }
           if (failExtraction) {
             cachedStatus = 'denied';
             throw PlatformException(
@@ -101,6 +111,30 @@ void main() {
       (await EngineService.cacheDir()).path,
       '${temporary.path}/skin_cache',
     );
+  });
+
+  test(
+      'resume during a pending su operation does not revoke completed authorization',
+      () async {
+    pendingExtraction = Completer<bool>();
+    extractionStarted = Completer<void>();
+    final injection = state.injectSkinFromFavorite(newSkin);
+    await extractionStarted!.future;
+    expect(state.operation.running, isTrue);
+    expect(cachedStatus, 'unknown');
+    final callsBeforeResume = calls.length;
+
+    await state.refreshEnv();
+
+    expect(calls.length, callsBeforeResume);
+    expect(state.rootState, 'granted');
+    cachedStatus = 'granted';
+    pendingExtraction!.complete(true);
+    await injection;
+
+    expect(state.operation.running, isFalse);
+    expect(state.operation.message, startsWith('Injected:'));
+    expect(state.isReady, isTrue);
   });
 
   test('native extraction failure never drives privileged cleanup', () async {
@@ -149,9 +183,8 @@ void main() {
         state.operation.message,
         contains('Warning: Old-file cleanup failed'),
       );
-      final failedCleanup = calls
-          .where((call) => call.method == 'deleteFiles')
-          .toList();
+      final failedCleanup =
+          calls.where((call) => call.method == 'deleteFiles').toList();
       expect(failedCleanup.length, 1);
       expect(failedCleanup.single.arguments['paths'], [
         '$assets/Art/android/old.unity3d',
@@ -161,9 +194,8 @@ void main() {
       failCleanup = false;
       await state.injectSkinFromFavorite(newSkin);
 
-      final retryCleanup = calls
-          .where((call) => call.method == 'deleteFiles')
-          .toList();
+      final retryCleanup =
+          calls.where((call) => call.method == 'deleteFiles').toList();
       expect(retryCleanup.length, 1);
       expect(retryCleanup.single.arguments['paths'], [
         '$assets/Art/android/old.unity3d',

@@ -48,16 +48,17 @@ class OperationState {
     int? stepTotal,
     String? stepLabel,
     String? activeKey,
-  }) => OperationState(
-    running: running ?? this.running,
-    message: message ?? this.message,
-    done: done ?? this.done,
-    total: total ?? this.total,
-    step: step ?? this.step,
-    stepTotal: stepTotal ?? this.stepTotal,
-    stepLabel: stepLabel ?? this.stepLabel,
-    activeKey: activeKey ?? this.activeKey,
-  );
+  }) =>
+      OperationState(
+        running: running ?? this.running,
+        message: message ?? this.message,
+        done: done ?? this.done,
+        total: total ?? this.total,
+        step: step ?? this.step,
+        stepTotal: stepTotal ?? this.stepTotal,
+        stepLabel: stepLabel ?? this.stepLabel,
+        activeKey: activeKey ?? this.activeKey,
+      );
 }
 
 class AppState extends ChangeNotifier {
@@ -81,6 +82,7 @@ class AppState extends ChangeNotifier {
   String _rootState = 'unknown';
   bool _requestingRoot = false;
   String? _environmentError;
+  int _environmentGeneration = 0;
 
   StreamSubscription<String>? _resumeSub;
 
@@ -107,21 +109,17 @@ class AppState extends ChangeNotifier {
         };
 
   String get rootAccessMessage => switch (_rootState) {
-    'granted' =>
-      'Root was granted at the last check. Each file operation '
-          'checks access again and closes its shell when finished.',
-    'denied' =>
-      'Allow Yuyu Root in your root manager, then tap '
-          'Request root access again.',
-    'unavailable' =>
-      'A working root installation is required. Check that '
-          'your root manager allows apps to use su, then try again.',
-    'error' =>
-      'Root access could not be checked. Check your root manager '
-          'and try again.',
-    _ =>
-      'Tap Request root access and approve the request in your root manager.',
-  };
+        'granted' => 'Root was granted at the last check. Each file operation '
+            'checks access again and closes its shell when finished.',
+        'denied' => 'Allow Yuyu Root in your root manager, then tap '
+            'Request root access again.',
+        'unavailable' => 'A working root installation is required. Check that '
+            'your root manager allows apps to use su, then try again.',
+        'error' => 'Root access could not be checked. Check your root manager '
+            'and try again.',
+        _ =>
+          'Tap Request root access and approve the request in your root manager.',
+      };
 
   List<CosmeticItem> cosmetics(CosmeticCategory category) =>
       _cosmetics[category] ?? const [];
@@ -181,12 +179,28 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshEnv() async {
+    // A root manager dialog can resume this Activity while native code is
+    // still checking su. Its transient status is not a completed access check.
+    if (_requestingRoot || _operation.running) return;
+    final generation = ++_environmentGeneration;
     try {
-      _game = await EngineService.findGame();
+      final game = await EngineService.findGame();
       // Cached status only: startup and resume never request root themselves.
-      _rootState = await EngineService.rootState();
+      final rootState = await EngineService.rootState();
+      if (generation != _environmentGeneration ||
+          _requestingRoot ||
+          _operation.running) {
+        return;
+      }
+      _game = game;
+      _rootState = rootState;
       _environmentError = null;
     } catch (e) {
+      if (generation != _environmentGeneration ||
+          _requestingRoot ||
+          _operation.running) {
+        return;
+      }
       _rootState = 'error';
       _environmentError = _msg(e);
     }
@@ -195,6 +209,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> requestRootAccess() async {
     if (_requestingRoot || _operation.running) return;
+    _environmentGeneration++;
     _requestingRoot = true;
     _environmentError = null;
     notifyListeners();
@@ -205,6 +220,7 @@ class AppState extends ChangeNotifier {
       _rootState = 'error';
       _environmentError = _msg(e);
     } finally {
+      _environmentGeneration++;
       _requestingRoot = false;
       notifyListeners();
     }
@@ -222,10 +238,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _refreshRootAfterFailure() async {
+    final generation = ++_environmentGeneration;
     try {
-      _rootState = await EngineService.rootState();
+      final rootState = await EngineService.rootState();
+      if (generation == _environmentGeneration) _rootState = rootState;
     } catch (_) {
-      _rootState = 'error';
+      if (generation == _environmentGeneration) _rootState = 'error';
     }
   }
 
@@ -342,10 +360,12 @@ class AppState extends ChangeNotifier {
     while (_opLock != null) {
       await _opLock!.future;
     }
+    _environmentGeneration++;
     _opLock = Completer<void>();
   }
 
   void _releaseOpLock() {
+    _environmentGeneration++;
     final c = _opLock;
     _opLock = null;
     c?.complete();
@@ -440,8 +460,7 @@ class AppState extends ChangeNotifier {
             .where((m) => m.heroId == fav.heroId)
             .expand((m) => m.files),
       }.toList();
-      warning =
-          'Old-file cleanup failed: ${_msg(e)}. The new skin files were '
+      warning = 'Old-file cleanup failed: ${_msg(e)}. The new skin files were '
           'kept; re-inject after fixing access to retry cleanup.';
       await _refreshRootAfterFailure();
     }
@@ -628,9 +647,8 @@ class AppState extends ChangeNotifier {
   Future<void> injectAllFavorites() async {
     if (_operation.running || _favorites.isEmpty || !_checkReady()) return;
     final all = List<Favorite>.from(_favorites);
-    final pending = all
-        .where((f) => !isActiveSkin(f.heroId, f.skinName))
-        .toList();
+    final pending =
+        all.where((f) => !isActiveSkin(f.heroId, f.skinName)).toList();
     final skipped = all.length - pending.length;
 
     if (pending.isEmpty) {
@@ -662,9 +680,7 @@ class AppState extends ChangeNotifier {
       for (var i = 0; i < pending.length; i++) {
         if (!isReady) {
           failures.addAll(
-            pending
-                .skip(i)
-                .map(
+            pending.skip(i).map(
                   (fav) =>
                       '${fav.skinName}: root access is no longer available',
                 ),
@@ -694,8 +710,7 @@ class AppState extends ChangeNotifier {
           : '';
       _operation = OperationState(
         running: false,
-        message:
-            'Injected $ok, skipped $skipped, failed ${failures.length}'
+        message: 'Injected $ok, skipped $skipped, failed ${failures.length}'
             '${details.isNotEmpty ? '\n$shown$extra' : ''}',
         done: ok,
         total: pending.length,
@@ -746,9 +761,7 @@ class AppState extends ChangeNotifier {
       for (var i = 0; i < targets.length; i++) {
         if (!isReady) {
           failures.addAll(
-            targets
-                .skip(i)
-                .map(
+            targets.skip(i).map(
                   (fav) =>
                       '${fav.skinName}: root access is no longer available',
                 ),
@@ -770,8 +783,7 @@ class AppState extends ChangeNotifier {
       final details = [...failures, ...warnings.map((w) => 'Warning: $w')];
       _operation = OperationState(
         running: false,
-        message:
-            'Advanced restore completed: '
+        message: 'Advanced restore completed: '
             '${targets.length - failures.length} ok, ${failures.length} failed'
             '${details.isEmpty ? '' : '\n${details.take(8).join('\n')}'}'
             '${details.length > 8 ? '\n...and ${details.length - 8} more' : ''}',
@@ -818,8 +830,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _recordInjected(InjectedSkin injected) async {
-    _manifest =
-        _manifest.where((m) => m.heroId != injected.heroId).toList() +
+    _manifest = _manifest.where((m) => m.heroId != injected.heroId).toList() +
         [injected];
     notifyListeners();
     await _saveManifest();

@@ -12,7 +12,8 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const game = {
     'packageName': 'com.mobile.legends',
-    'assetsDir': '/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets',
+    'assetsDir':
+        '/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets',
     'dataDir': '/data/user/0/com.mobile.legends/files/dragon2017/assets',
   };
   late AppState state;
@@ -113,6 +114,33 @@ void main() {
       expect(state.isReady, isFalse);
     },
   );
+
+  test('an older resume snapshot cannot overwrite a newer authorization',
+      () async {
+    final snapshotStarted = Completer<void>();
+    final oldSnapshot = Completer<String>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'findGame') return game;
+      if (call.method == 'rootState') {
+        snapshotStarted.complete();
+        return oldSnapshot.future;
+      }
+      if (call.method == 'requestRootAccess') return 'granted';
+      throw PlatformException(code: 'UNEXPECTED', message: call.method);
+    });
+
+    final refresh = state.refreshEnv();
+    await snapshotStarted.future;
+    await state.requestRootAccess();
+    expect(state.isReady, isTrue);
+
+    oldSnapshot.complete('unknown');
+    await refresh;
+
+    expect(state.rootState, 'granted');
+    expect(state.isReady, isTrue);
+    expect(state.environmentError, isNull);
+  });
 
   test('granted root still requires an installed game', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
