@@ -50,7 +50,7 @@ void main() {
     extractionStarted = null;
     archivePath = 'Art/android/old.unity3d';
     messenger.setMockMethodCallHandler(pathsChannel, (call) async {
-      expect(call.method, 'getTemporaryDirectory');
+      expect(call.method, 'getApplicationSupportDirectory');
       return temporary.path;
     });
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -106,7 +106,7 @@ void main() {
     await temporary.delete(recursive: true);
   });
 
-  test('cache stays under the private temporary directory', () async {
+  test('cache stays under the private persistent directory', () async {
     expect(
       (await EngineService.cacheDir()).path,
       '${temporary.path}/skin_cache',
@@ -135,6 +135,28 @@ void main() {
     expect(state.operation.running, isFalse);
     expect(state.operation.message, startsWith('Injected:'));
     expect(state.isReady, isTrue);
+  });
+
+  test('a saved pack is applied again without downloading', () async {
+    await state.injectSkinFromFavorite(oldSkin);
+    expect(state.isActiveSkin(1, 'Old'), isTrue);
+    calls.clear();
+    await state.injectSkinFromFavorite(oldSkin);
+    expect(calls.where((call) => call.method == 'downloadFile'), isEmpty);
+    expect(calls.where((call) => call.method == 'unzip'), hasLength(1));
+  });
+
+  test('failed access does not discard an already downloaded pack', () async {
+    await state.injectSkinFromFavorite(oldSkin);
+    failExtraction = true;
+    await state.injectSkinFromFavorite(oldSkin);
+    failExtraction = false;
+    cachedStatus = 'granted';
+    await state.refreshEnv();
+    calls.clear();
+    await state.injectSkinFromFavorite(oldSkin);
+    expect(calls.where((call) => call.method == 'downloadFile'), isEmpty);
+    expect(state.operation.message, startsWith('Injected:'));
   });
 
   test('native extraction failure never drives privileged cleanup', () async {

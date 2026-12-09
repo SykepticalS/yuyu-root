@@ -80,3 +80,9 @@ Sykepticals Injector is maintained and rebranded by **Sykepticals**. It is deriv
 Original project attribution is preserved. The upstream baseline has no license file; this fork does not invent a license for upstream code. Third-party dependencies retain their own license terms.
 
 See [ROOT_PORT.md](ROOT_PORT.md) for privilege boundaries, recovery limits, update maintenance and device acceptance checks. Editable launcher artwork and color specifications are in [android/branding](android/branding).
+
+## Offline mode (1.2.0)
+
+The first successful fetch saves the hero and cosmetic catalogs in app-private persistent storage. Later visits load the last good copy without contacting Lumina. Pull to refresh when a connection to the origin is available; a failed refresh keeps the existing catalog. Images still use the normal artwork cache and may be missing offline.
+
+Bookmark the skins you want, then use **Library > Save favorites offline** while the pack origin is reachable. No root or Shizuku request is made for that download-only action. Applying a validated saved pack makes no network request. Successfully downloaded skin, transform and cosmetic packs are retained in persistent storage, keyed by exact URL; Settings can clear them explicitly. The pack store has a 2 GiB quota and no timed expiry. Legacy temporary archives are not migrated because their names do not establish the download URL; download the desired packs once into the new store. Catalog refreshes and new downloads still require a reachable original HTTPS service. No proxy, insecure TLS fallback, or mirror is added. Offline saved data may become stale after game updates; refresh and use compatible packs. Game modifications remain subject to game rules.

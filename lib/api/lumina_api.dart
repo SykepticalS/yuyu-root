@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/models.dart';
 import '../services/aes_crypto.dart';
+import '../services/catalog_cache.dart';
 
 class LuminaApi {
   LuminaApi._();
@@ -20,8 +21,9 @@ class LuminaApi {
   static const _respawn = '/respawn-bytes.txt';
 
   static final _client = http.Client();
+  static final _cache = CatalogCache();
   static const _timeout = Duration(seconds: 30);
-  static const _maxRetries = 3;
+  static const _maxRetries = 2;
   static const _retryDelay = Duration(seconds: 2);
 
   static Future<String> _fetchDecrypted(String endpoint) async {
@@ -48,22 +50,50 @@ class LuminaApi {
     throw StateError('unreachable');
   }
 
+  static List<HeroEntry> _decodeHeroes(String data) =>
+      (jsonDecode(data) as List)
+          .map((e) => HeroEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+  static List<CosmeticItem> _decodeCosmetics(String data) =>
+      (jsonDecode(data) as List)
+          .map((e) => CosmeticItem.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+  static String _key(String endpoint) =>
+      endpoint.substring(1, endpoint.length - '-bytes.txt'.length);
+
+  static Future<List<HeroEntry>?> readCachedHeroes() async {
+    final saved = await _cache.read(_key(_heroes), _decodeHeroes);
+    return saved == null || saved.isEmpty ? null : saved;
+  }
+
   static Future<List<HeroEntry>> fetchHeroes() async {
-    final text = await _fetchDecrypted(_heroes);
-    final list = jsonDecode(text) as List;
-    return list
-        .map((e) => HeroEntry.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final data = await _fetchDecrypted(_heroes);
+    final heroes = _decodeHeroes(data);
+    // An unexpected empty response must not replace a populated catalog.
+    if (heroes.isNotEmpty) {
+      await _cache.store(_key(_heroes), data, _decodeHeroes);
+    }
+    return heroes;
   }
 
-  static Future<List<CosmeticItem>> fetchNewlyAdded() async {
-    final text = await _fetchDecrypted(_newlyAdded);
-    final list = jsonDecode(text) as List;
-    return list
-        .map((e) => CosmeticItem.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
+  static String _cosmeticEndpoint(CosmeticCategory category) =>
+      switch (category) {
+        CosmeticCategory.newlyAdded => _newlyAdded,
+        CosmeticCategory.emotes => _emote,
+        CosmeticCategory.trails => _trail,
+        CosmeticCategory.recalls => _recall,
+        CosmeticCategory.eliminations => _elimination,
+        CosmeticCategory.respawns => _respawn,
+      };
 
+  static Future<List<CosmeticItem>?> readCachedCosmetics(
+          CosmeticCategory category) =>
+      _cache.read(_key(_cosmeticEndpoint(category)), _decodeCosmetics);
+
+  static Future<List<CosmeticItem>> fetchNewlyAdded() =>
+      _fetchCosmetic(_newlyAdded);
   static Future<List<CosmeticItem>> fetchEmotes() => _fetchCosmetic(_emote);
   static Future<List<CosmeticItem>> fetchTrails() => _fetchCosmetic(_trail);
   static Future<List<CosmeticItem>> fetchRecalls() => _fetchCosmetic(_recall);
@@ -72,10 +102,10 @@ class LuminaApi {
   static Future<List<CosmeticItem>> fetchRespaws() => _fetchCosmetic(_respawn);
 
   static Future<List<CosmeticItem>> _fetchCosmetic(String endpoint) async {
-    final text = await _fetchDecrypted(endpoint);
-    final list = jsonDecode(text) as List;
-    return list
-        .map((e) => CosmeticItem.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final data = await _fetchDecrypted(endpoint);
+    final items = _decodeCosmetics(data);
+    await _cache.store(_key(endpoint), data, _decodeCosmetics);
+    return items;
   }
+
 }

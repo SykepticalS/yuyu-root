@@ -127,6 +127,26 @@ class FavoritesScreen extends StatelessWidget {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: state.operation.running
+                                ? null
+                                : state.prepareFavoritesOffline,
+                            icon: const Icon(Icons.download_rounded),
+                            label: const Text('Save favorites offline'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Download your saved skins once. Saved packs can be '
+                          'applied without a VPN or internet connection.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.appOnSurfaceVariant,
+                          ),
+                        ),
                         if (!state.isReady) ...[
                           const SizedBox(height: 10),
                           Text(

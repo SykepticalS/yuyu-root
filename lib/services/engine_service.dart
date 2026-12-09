@@ -139,7 +139,7 @@ class EngineService {
   }
 
   static Future<Directory> cacheDir() async {
-    final base = await getTemporaryDirectory();
+    final base = await getApplicationSupportDirectory();
     return Directory('${base.path}/skin_cache');
   }
 }
