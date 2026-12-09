@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Binder
 import android.os.ParcelFileDescriptor
 import android.os.Process
-import android.os.ServiceSpecificException
 import android.util.Log
 import androidx.annotation.Keep
 import com.sykepticals.injector.root.PathPolicy
@@ -69,7 +68,8 @@ class ShizukuFileService @Keep constructor(private val context: Context) : IInje
             try {
                 block()
             } catch (failure: Exception) {
-                throw ServiceSpecificException(1, "Shizuku file operation failed: ${failure.message.orEmpty().take(800)}")
+                // IllegalStateException is public and is marshalled by Binder's exception protocol.
+                throw IllegalStateException("Shizuku file operation failed: ${failure.message.orEmpty().take(800)}")
             }
         }
     }
