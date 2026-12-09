@@ -10,6 +10,7 @@ import android.os.DeadObjectException
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Parcel
 import android.os.Process
 import android.os.RemoteException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -186,7 +187,22 @@ object ShizukuAccess {
         val accepting = AtomicBoolean(true)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                if (!accepting.get()) return
+                if (!accepting.get()) {
+                    // Teardown may have failed before this binding arrived. Its nonce belongs
+                    // only to this completed/abandoned operation; never leave that worker idle.
+                    if (binder != null) {
+                        val data = Parcel.obtain()
+                        try {
+                            data.writeInterfaceToken(IInjectorFileService.DESCRIPTOR)
+                            runCatching {
+                                binder.transact(IBinder.FIRST_CALL_TRANSACTION + 16777114, data, null, IBinder.FLAG_ONEWAY)
+                            }
+                        } finally {
+                            data.recycle()
+                        }
+                    }
+                    return
+                }
                 if (binder == null || !binder.pingBinder()) {
                     ready.completeExceptionally(IllegalStateException("Shizuku file service did not start"))
                 } else {
