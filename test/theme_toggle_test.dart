@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yuyu/theme/app_theme.dart';
+import 'package:sykepticals_injector/theme/app_theme.dart';
 
 class _Harness extends StatefulWidget {
   const _Harness({super.key, required this.child});

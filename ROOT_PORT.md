@@ -1,17 +1,30 @@
-# Root port implementation notes
+# Sykepticals Injector implementation notes
 
-## Baseline and identity
+## Identity and upstream baseline
 
 - Upstream: `https://github.com/groovyrey/yuyu`
 - Baseline commit: `ad12524d21f31bd32f84b31b3e0c6fdde7a23667`
 - Upstream version: `5.1.2+17`
-- Fork version: `5.1.2-root.1+18`
+- Product: **Sykepticals Injector**
+- Developer: **Sykepticals**
+- Rebrand version: `1.0.0+19` (arm64 split APK version code: 2019)
 - Application ID: `com.sykeptical.yuyu.root`
-- Android namespace and Flutter channels: `com.yuyu.dev` (retained to minimize unrelated changes)
+- Android namespace: `com.sykepticals.injector`
+- Flutter package: `sykepticals_injector`
+- Native engine: `InjectorEngine`
+- Flutter channels: `com.sykepticals.injector/engine` and `com.sykepticals.injector/lifecycle`
 - Minimum Android API: 26
 - Root library: `com.github.topjohnwu.libsu:core:6.0.0`
 
-Original project attribution is retained. The baseline repository has no license file; this fork does not invent a license for upstream code. Third-party libraries retain their own license terms.
+The app is developed and maintained under the Sykepticals identity. Original Yuyu / Dev Sunrey attribution is retained in the source documentation. The baseline repository has no license file; this fork does not invent a license for upstream code. Third-party libraries retain their own license terms.
+
+## Rebrand and update continuity
+
+The application ID remains exactly `com.sykeptical.yuyu.root`, and existing preference keys, cache locations and tracking records are retained. Changing the namespace and channel names updates implementation identifiers without changing Android's installed-app identity. The signed update must use the same persistent certificate as the installed root fork. The existing split-per-ABI build path is retained; source build number 19 yields arm64 version code 2019, following the earlier arm64 code 2018.
+
+Native launcher artwork, themed adaptive icons and the splash share graphite `#0D1115`, lime `#C1F36B` and a geometric S mark. Source artwork is under `android/branding`. The native application label is **Sykepticals Injector**. Historical identifiers that define installed-app or stored-data identity are intentional compatibility details.
+
+The rebrand changes names, artwork and the Flutter presentation. It does not expand privileges, change the supported-game list, alter the root transaction rules or introduce background checks.
 
 ## Privilege and operation lifetime
 
@@ -57,7 +70,10 @@ For a relevant upstream update:
 2. Merge or port it on an update branch while preserving root-only authorization, private staging and the path restrictions.
 3. Run analysis, Flutter tests, native tests and the APK build.
 4. Review root operations and any newly expanded filesystem access.
-5. Use the same private signing key as the installed fork when producing an update.
+5. Use the same private signing key as the installed fork when producing an update, and verify that the final APK version code increases.
+6. Preserve the Sykepticals Injector branding and the historical application ID when porting upstream changes.
+
+The GitHub workflow publishes tagged releases only when all release signing secrets are configured. Unsigned release configuration fails the tagged run; ordinary branch/PR CI may build with a development key.
 
 The scheduled task does not install APKs on the phone or blindly merge upstream code. A daily check can discover a change on its next run; it is not continuous monitoring.
 

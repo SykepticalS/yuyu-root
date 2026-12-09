@@ -1,4 +1,4 @@
-package com.yuyu.dev.root
+package com.sykepticals.injector.root
 
 import java.io.File
 
@@ -85,7 +85,7 @@ object RootScripts {
                 preflight() {
                     guard_asset "${'$'}1" || return 1
                     pre_target="${'$'}assets/${'$'}1"
-                    pre_temp="${'$'}{pre_target%/*}/.yuyu-${'$'}nonce-${'$'}2"
+                    pre_temp="${'$'}{pre_target%/*}/.sykepticals-${'$'}nonce-${'$'}2"
                     [ ! -e "${'$'}pre_temp" ] && [ ! -L "${'$'}pre_temp" ] || { fail "Temporary path already exists"; return 1; }
                     check_chain "${'$'}work/new" "${'$'}1" || return 1
                     [ -f "${'$'}work/new/${'$'}1" ] || return 1
@@ -95,7 +95,7 @@ object RootScripts {
                     install_id=${'$'}2
                     guard_asset "${'$'}install_rel" || return 1
                     install_target="${'$'}assets/${'$'}install_rel"
-                    install_temp="${'$'}{install_target%/*}/.yuyu-${'$'}nonce-${'$'}install_id"
+                    install_temp="${'$'}{install_target%/*}/.sykepticals-${'$'}nonce-${'$'}install_id"
                     if [ -f "${'$'}install_target" ]; then
                         cp -p "${'$'}install_target" "${'$'}work/backup/${'$'}install_id" || return 1
                     fi
@@ -119,7 +119,7 @@ object RootScripts {
                     [ -f "${'$'}work/started/${'$'}rollback_id" ] || return 0
                     guard_asset "${'$'}rollback_rel" || return 1
                     rollback_target="${'$'}assets/${'$'}rollback_rel"
-                    rollback_temp="${'$'}{rollback_target%/*}/.yuyu-${'$'}nonce-${'$'}rollback_id"
+                    rollback_temp="${'$'}{rollback_target%/*}/.sykepticals-${'$'}nonce-${'$'}rollback_id"
                     regular_or_absent "${'$'}rollback_temp" || return 1
                     rm -f "${'$'}rollback_temp" || return 1
                     if [ -f "${'$'}work/backup/${'$'}rollback_id" ]; then

@@ -1,4 +1,4 @@
-package com.yuyu.dev.root
+package com.sykepticals.injector.root
 
 import java.io.File
 import java.nio.file.Files
@@ -52,7 +52,7 @@ class RootScriptsTest {
         assertFalse(File(assets, "new.unity3d").exists())
         assertTrue(File(transaction, "rollback-complete").isFile)
         assertFalse(File(transaction, "complete").exists())
-        assertFalse(assets.listFiles()!!.any { ".yuyu-" in it.name })
+        assertFalse(assets.listFiles()!!.any { ".sykepticals-" in it.name })
     }
 
     @Test fun refusesSymlinkEscapeWithoutChangingOtherFiles() = workspace { work, external, transaction ->

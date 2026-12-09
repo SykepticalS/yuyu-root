@@ -30,3 +30,9 @@ android/captures/
 android/local.properties
 android/app/build/
 android/app/local.properties
+
+# Private Android release signing
+android/key.properties
+*.jks
+*.keystore
+*.p12

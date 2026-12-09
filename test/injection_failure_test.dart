@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:yuyu/models/models.dart';
-import 'package:yuyu/services/engine_service.dart';
-import 'package:yuyu/state/app_state.dart';
+import 'package:sykepticals_injector/models/models.dart';
+import 'package:sykepticals_injector/services/engine_service.dart';
+import 'package:sykepticals_injector/state/app_state.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.yuyu.dev/engine');
+  const channel = MethodChannel('com.sykepticals.injector/engine');
   const pathsChannel = MethodChannel('plugins.flutter.io/path_provider');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -40,7 +40,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    temporary = await Directory.systemTemp.createTemp('yuyu_root_test_');
+    temporary = await Directory.systemTemp.createTemp('sykepticals_injector_test_');
     state = AppState();
     calls = [];
     cachedStatus = 'granted';

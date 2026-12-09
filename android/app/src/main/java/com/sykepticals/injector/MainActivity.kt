@@ -1,7 +1,7 @@
-package com.yuyu.dev
+package com.sykepticals.injector
 
-import com.yuyu.dev.engine.GameTarget
-import com.yuyu.dev.engine.YuyuEngine
+import com.sykepticals.injector.engine.GameTarget
+import com.sykepticals.injector.engine.InjectorEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
 
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.yuyu.dev/lifecycle"
+            "com.sykepticals.injector/lifecycle"
         ).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 resumeEventSink = events
@@ -35,23 +35,23 @@ class MainActivity : FlutterActivity() {
                 resumeEventSink = null
             }
         })
-        YuyuEngine.init(applicationContext)
+        InjectorEngine.init(applicationContext)
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
-            "com.yuyu.dev/engine"
+            "com.sykepticals.injector/engine"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "findGame" -> scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { YuyuEngine.findGame() } }
+                    runCatching { withContext(Dispatchers.IO) { InjectorEngine.findGame() } }
                         .onSuccess { result.success(gameToMap(it)) }
                         .onFailure { result.error("ENGINE", it.message, null) }
                 }
 
-                "rootState" -> result.success(YuyuEngine.rootState())
+                "rootState" -> result.success(InjectorEngine.rootState())
 
                 "requestRootAccess" -> scope.launch {
-                    runCatching { YuyuEngine.requestRootAccess() }
+                    runCatching { InjectorEngine.requestRootAccess() }
                         .onSuccess { result.success(it) }
                         .onFailure { result.error("ROOT", it.message, null) }
                 }
@@ -63,7 +63,7 @@ class MainActivity : FlutterActivity() {
                         result.error("ARGS", "url and path are required", null)
                         return@launch
                     }
-                    runCatching { YuyuEngine.downloadFile(url, File(path)) }
+                    runCatching { InjectorEngine.downloadFile(url, File(path)) }
                         .onSuccess { result.success(it) }
                         .onFailure { result.error("DOWNLOAD", it.message, null) }
                 }
@@ -75,7 +75,7 @@ class MainActivity : FlutterActivity() {
                         result.error("ARGS", "source and target are required", null)
                         return@launch
                     }
-                    runCatching { YuyuEngine.unzip(File(source), File(target)) }
+                    runCatching { InjectorEngine.unzip(File(source), File(target)) }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("UNZIP", it.message, null) }
                 }
@@ -86,7 +86,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                         return@launch
                     }
-                    runCatching { YuyuEngine.deleteFiles(paths.map(::File)) }
+                    runCatching { InjectorEngine.deleteFiles(paths.map(::File)) }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("DELETE", it.message, null) }
                 }
@@ -98,7 +98,7 @@ class MainActivity : FlutterActivity() {
                         return@launch
                     }
                     runCatching {
-                        YuyuEngine.listZipEntries(File(path))
+                        InjectorEngine.listZipEntries(File(path))
                             .map { listOf<Any>(it.first, it.second) }
                     }
                         .onSuccess { result.success(it) }
@@ -113,7 +113,7 @@ class MainActivity : FlutterActivity() {
                         return@launch
                     }
                     runCatching {
-                        YuyuEngine.clearRepairMarkers(File(assetsDir), File(dataDir))
+                        InjectorEngine.clearRepairMarkers(File(assetsDir), File(dataDir))
                     }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("MARKERS", it.message, null) }

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/lumina_api.dart';
+import '../brand/app_brand.dart';
 import '../models/models.dart';
 import '../services/asset_path.dart';
 import '../services/engine_service.dart';
@@ -111,7 +112,7 @@ class AppState extends ChangeNotifier {
   String get rootAccessMessage => switch (_rootState) {
         'granted' => 'Root was granted at the last check. Each file operation '
             'checks access again and closes its shell when finished.',
-        'denied' => 'Allow Yuyu Root in your root manager, then tap '
+        'denied' => 'Allow ${AppBrand.name} in your root manager, then tap '
             'Request root access again.',
         'unavailable' => 'A working root installation is required. Check that '
             'your root manager allows apps to use su, then try again.',

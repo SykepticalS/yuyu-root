@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../brand/app_brand.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
-import '../widgets/app_drawer_button.dart';
+import '../widgets/utility_widgets.dart';
 
 class RestoreScreen extends StatelessWidget {
   const RestoreScreen({super.key});
@@ -14,6 +15,7 @@ class RestoreScreen extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Advanced restore?'),
         content: Text(
           'Clears repair markers and re-injects the $count currently injected skin(s). '
@@ -39,48 +41,86 @@ class RestoreScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final running = state.operation.running;
+    final count = state.restoreTargetCount;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Setup & Restore'),
-        leading: const AppDrawerButton(),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _EnvironmentCard(state: state),
-          const SizedBox(height: 16),
-          _RootGuideCard(state: state),
-          const SizedBox(height: 16),
-          _Card(
-            icon: Icons.restore,
-            color: context.appSecondary,
-            title: 'Advanced restore',
-            subtitle:
-                'Clears the game repair markers then re-injects every skin '
-                'currently marked as active. Use this after the game repaired or '
-                'reverted skins.',
-            trailing: FilledButton(
-              onPressed:
-                  !state.isReady || state.restoreTargetCount == 0 || running
-                  ? null
-                  : () => _confirmAdvancedRestore(context),
-              child: const Text('Run'),
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          key: const PageStorageKey('setup-scroll'),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+          children: [
+            const UtilityPageHeader(
+              eyebrow: 'Connection & control',
+              title: 'Setup',
+              description: 'Get connected. Keep your collection ready.',
+              trailing: UtilityIconBadge(icon: Icons.tune_rounded),
             ),
-          ),
-          const SizedBox(height: 24),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              'Make sure Mobile Legends: Bang Bang is fully closed before running '
-              'any restore or injection operation.',
-              style: TextStyle(
-                fontSize: 12,
-                color: context.appOnSurfaceVariant,
+            const SizedBox(height: 24),
+            _EnvironmentCard(state: state),
+            const SizedBox(height: 18),
+            _RootGuideCard(state: state),
+            const SizedBox(height: 28),
+            const UtilitySectionHeading(title: 'Restore your setup'),
+            const SizedBox(height: 14),
+            UtilityCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  UtilitySectionHeading(
+                    title: 'Advanced restore',
+                    trailing: UtilityStatusPill(
+                      label: '$count active',
+                      icon: Icons.layers_outlined,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Reapply your active skins after the game repairs or replaces them. '
+                    'This clears repair markers, then re-injects the skins currently marked as active.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.6,
+                      color: context.appOnSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: !state.isReady || count == 0 || running
+                          ? null
+                          : () => _confirmAdvancedRestore(context),
+                      icon: const Icon(Icons.restore_rounded, size: 19),
+                      label: const Text('Reapply active skins'),
+                    ),
+                  ),
+                  if (!state.isReady || count == 0 || running) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      running
+                          ? 'Available when the current operation finishes.'
+                          : !state.isReady
+                              ? 'Complete root setup to enable restore.'
+                              : 'Apply a skin to make it available for restore.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.5,
+                        color: context.appOnSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 18),
+            const UtilityNotice(
+              icon: Icons.pause_circle_outline_rounded,
+              message:
+                  'Close Mobile Legends completely before injecting or restoring assets.',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -94,92 +134,114 @@ class _EnvironmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final game = state.game;
+    final rootGranted = state.rootState == 'granted' && !state.requestingRoot;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.gradientStart, AppColors.gradientEnd],
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
+    return UtilityCard(
+      borderColor:
+          state.isReady ? context.appPrimary.withValues(alpha: 0.3) : null,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Environment',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
+          Row(
+            children: [
+              UtilityIconBadge(
+                icon: state.isReady
+                    ? Icons.verified_user_outlined
+                    : Icons.shield_outlined,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      state.isReady
+                          ? 'Ready to inject'
+                          : state.requestingRoot
+                              ? 'Awaiting permission'
+                              : 'Let’s get connected',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Your device connection',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: context.appOnSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          _EnvRow(
-            icon: Icons.sports_esports,
-            label: 'Game',
-            value: game == null ? 'Not detected' : game.packageName,
+          const SizedBox(height: 22),
+          _EnvironmentRow(
+            icon: Icons.sports_esports_outlined,
+            title: 'Mobile Legends',
+            detail: game == null ? 'Game not detected' : game.packageName,
             ok: game != null,
           ),
-          _EnvRow(
-            icon: Icons.shield_outlined,
-            label: 'Root access',
-            value: state.rootStateLabel,
-            ok: state.rootState == 'granted' && !state.requestingRoot,
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            child: Divider(height: 1, color: context.appCardBorder),
           ),
-          const SizedBox(height: 10),
+          _EnvironmentRow(
+            icon: Icons.key_outlined,
+            title: 'Root access',
+            detail: state.rootStateLabel,
+            ok: rootGranted,
+          ),
+          const SizedBox(height: 20),
           Text(
             state.requestingRoot
-                ? 'Approve the request in your root manager. This screen will update when the check finishes.'
+                ? 'Approve the request in your root manager. This screen updates when the check finishes.'
                 : state.rootAccessMessage,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: context.appOnSurfaceVariant,
               fontSize: 12,
-              height: 1.4,
+              height: 1.6,
             ),
           ),
           if (state.environmentError != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              state.environmentError!,
-              style: const TextStyle(color: Colors.white, fontSize: 12),
+            const SizedBox(height: 12),
+            UtilityNotice(
+              icon: Icons.error_outline_rounded,
+              message: state.environmentError!,
+              color: context.appError,
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: state.requestingRoot || state.operation.running
                 ? null
                 : () => context.read<AppState>().requestRootAccess(),
-            icon: state.requestingRoot
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.shield_outlined),
+            icon: Icon(
+              state.requestingRoot
+                  ? Icons.hourglass_top_rounded
+                  : Icons.shield_outlined,
+              size: 19,
+            ),
             label: Text(
               state.requestingRoot
                   ? 'Checking root access...'
                   : state.rootState == 'granted'
-                  ? 'Recheck root access'
-                  : 'Request root access',
-            ),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: AppColors.gradientEnd,
+                      ? 'Recheck root access'
+                      : 'Request root access',
             ),
           ),
           if (game == null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             TextButton.icon(
               onPressed: state.operation.running || state.requestingRoot
                   ? null
                   : () => context.read<AppState>().refreshEnv(),
-              icon: const Icon(Icons.refresh, color: Colors.white),
-              label: const Text(
-                'Check game again',
-                style: TextStyle(color: Colors.white),
-              ),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Check for game again'),
             ),
           ],
         ],
@@ -188,116 +250,55 @@ class _EnvironmentCard extends StatelessWidget {
   }
 }
 
-class _EnvRow extends StatelessWidget {
+class _EnvironmentRow extends StatelessWidget {
   final IconData icon;
-  final String label;
-  final String value;
+  final String title;
+  final String detail;
   final bool ok;
 
-  const _EnvRow({
+  const _EnvironmentRow({
     required this.icon,
-    required this.label,
-    required this.value,
+    required this.title,
+    required this.detail,
     required this.ok,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
+  Widget build(BuildContext context) => Row(
         children: [
-          Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.85)),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.8),
-                fontSize: 13,
-              ),
-            ),
-          ),
+          Icon(icon, size: 22, color: context.appOnSurfaceVariant),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                color: ok ? Colors.white : context.appWarning,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Card extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final Widget trailing;
-
-  const _Card({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appCardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 20, color: color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                      fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  detail,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.4,
+                    color: context.appOnSurfaceVariant,
                   ),
                 ),
-              ),
-              trailing,
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 13,
-              color: context.appOnSurfaceVariant,
-              height: 1.4,
+              ],
             ),
           ),
+          const SizedBox(width: 10),
+          Icon(
+            ok
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked_rounded,
+            size: 19,
+            color: ok ? context.appSuccess : context.appOnSurfaceVariant,
+          ),
         ],
-      ),
-    );
-  }
+      );
 }
 
 class _RootGuideCard extends StatelessWidget {
@@ -307,98 +308,115 @@ class _RootGuideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isGranted = state.rootState == 'granted';
-
-    return ExpansionTile(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      collapsedShape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      backgroundColor: context.appSurface,
-      collapsedBackgroundColor: context.appSurface,
-      leading: Icon(
-        Icons.help_outline,
-        color: isGranted ? context.appSuccess : context.appPrimaryDark,
-      ),
-      title: const Text(
-        'Root setup guide',
-        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-      ),
-      subtitle: Text(
-        'Authorize Yuyu Root in your root manager',
-        style: TextStyle(
-          fontSize: 12,
-          color: isGranted ? context.appSuccess : context.appOnSurfaceVariant,
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    return UtilityCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: const PageStorageKey('root-setup-guide'),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
+        expansionAnimationStyle: AnimationStyle(
+          duration: duration,
+          reverseDuration: duration,
         ),
-      ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Divider(height: 16),
-              const Text(
-                'This edition requires an already rooted device. Root is used only while checking access or changing game files.',
-                style: TextStyle(fontSize: 12, height: 1.4),
-              ),
-              const SizedBox(height: 10),
-              _stepItem(
-                '1',
-                'Check that your root manager is working and allows apps to request root.',
-              ),
-              _stepItem(
-                '2',
-                'Tap "Request root access" above and approve Yuyu Root.',
-              ),
-              _stepItem(
-                '3',
-                'If denied, allow Yuyu Root in your root manager and request access again.',
-              ),
-              _stepItem(
-                '4',
-                'Close Mobile Legends before injecting or restoring assets.',
-              ),
-            ],
-          ),
+        leading: Icon(
+          Icons.help_outline_rounded,
+          color: context.appPrimary,
+          size: 23,
         ),
-      ],
-    );
-  }
-
-  Widget _stepItem(String number, String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        title: const Text(
+          'Root setup guide',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+        ),
+        subtitle: Text(
+          state.rootState == 'granted'
+              ? 'Connected. Here if you need a refresher.'
+              : 'A few steps to get you started',
+          style: TextStyle(fontSize: 11, color: context.appOnSurfaceVariant),
+        ),
         children: [
-          Container(
-            width: 18,
-            height: 18,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: AppColors.gradientStart,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              number,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(fontSize: 12, height: 1.3),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Divider(height: 20, color: context.appCardBorder),
+                Text(
+                  'An already rooted device is required. Root is used while checking access or changing game files.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.6,
+                    color: context.appOnSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const _GuideStep(
+                  number: '1',
+                  text:
+                      'Check that your root manager works and allows apps to request root.',
+                ),
+                const _GuideStep(
+                  number: '2',
+                  text:
+                      'Tap “Request root access” and approve ${AppBrand.name}.',
+                ),
+                const _GuideStep(
+                  number: '3',
+                  text:
+                      'If denied, allow ${AppBrand.name} in your root manager and request access again.',
+                ),
+                const _GuideStep(
+                  number: '4',
+                  text:
+                      'Close Mobile Legends before injecting or restoring assets.',
+                ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+}
+
+class _GuideStep extends StatelessWidget {
+  final String number;
+  final String text;
+
+  const _GuideStep({required this.number, required this.text});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: context.appPrimary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                number,
+                style: TextStyle(
+                  color: context.appPrimary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child:
+                  Text(text, style: const TextStyle(fontSize: 12, height: 1.6)),
+            ),
+          ],
+        ),
+      );
 }

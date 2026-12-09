@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
-import 'package:yuyu/screens/restore_screen.dart';
-import 'package:yuyu/state/app_state.dart';
+import 'package:sykepticals_injector/screens/restore_screen.dart';
+import 'package:sykepticals_injector/state/app_state.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.yuyu.dev/engine');
+  const channel = MethodChannel('com.sykepticals.injector/engine');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 

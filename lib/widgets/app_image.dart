@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 
-/// Fade-in network image with a themed placeholder, used across all grids.
+/// Artwork sized for its visible card, with stable layout while loading or offline.
 class AppImage extends StatelessWidget {
   final String url;
   final double width;
@@ -20,38 +20,53 @@ class AppImage extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final placeholder = Container(
-      color: context.appSurfaceVariant,
-      child: Center(
-        child: Icon(
-          Icons.image_not_supported_outlined,
-          size: 24,
-          color: context.appOnSurfaceVariant.withValues(alpha: 0.5),
-        ),
-      ),
-    );
-
-    Widget child;
-    if (url.isEmpty) {
-      child = placeholder;
-    } else {
-      child = ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: Image.network(
-          url,
-          width: width,
-          height: height,
-          fit: fit,
-          loadingBuilder: (context, child, progress) {
-            if (progress == null) return child;
-            return placeholder;
-          },
-          errorBuilder: (context, _, __) => placeholder,
+  Widget build(BuildContext context) => SizedBox(
+        width: width.isFinite ? width : null,
+        height: height.isFinite ? height : null,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final placeholder = ColoredBox(
+              color: context.appSurfaceVariant,
+              child: Center(
+                child: Icon(Icons.image_outlined,
+                    size: 26,
+                    color: context.appOnSurfaceVariant.withValues(alpha: .38)),
+              ),
+            );
+            if (url.isEmpty) return placeholder;
+            final logicalWidth = constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : (width.isFinite ? width : 256);
+            final decodeWidth =
+                (logicalWidth * MediaQuery.devicePixelRatioOf(context))
+                    .ceil()
+                    .clamp(1, 2048)
+                    .toInt();
+            return Image.network(
+              url,
+              width: double.infinity,
+              height: double.infinity,
+              fit: fit,
+              cacheWidth: decodeWidth,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+              excludeFromSemantics: true,
+              frameBuilder: (context, child, frame, synchronous) {
+                if (synchronous) return child;
+                return Stack(fit: StackFit.expand, children: [
+                  placeholder,
+                  AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: AppMotion.duration(context, 160),
+                    curve: Curves.easeOut,
+                    child: child,
+                  ),
+                ]);
+              },
+              errorBuilder: (context, error, stackTrace) => placeholder,
+            );
+          }),
         ),
       );
-    }
-
-    return ClipRRect(borderRadius: BorderRadius.circular(radius), child: child);
-  }
 }

@@ -13,7 +13,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.yuyu.dev"
+    namespace = "com.sykepticals.injector"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

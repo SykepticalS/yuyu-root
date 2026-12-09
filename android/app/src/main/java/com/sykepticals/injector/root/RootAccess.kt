@@ -1,4 +1,4 @@
-package com.yuyu.dev.root
+package com.sykepticals.injector.root
 
 import android.content.Context
 import com.topjohnwu.superuser.Shell

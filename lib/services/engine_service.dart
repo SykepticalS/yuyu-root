@@ -15,8 +15,8 @@ class DownloadResult {
 class EngineService {
   EngineService._();
 
-  static const _channel = MethodChannel('com.yuyu.dev/engine');
-  static const _lifecycleChannel = EventChannel('com.yuyu.dev/lifecycle');
+  static const _channel = MethodChannel('com.sykepticals.injector/engine');
+  static const _lifecycleChannel = EventChannel('com.sykepticals.injector/lifecycle');
 
   static Stream<String> get onResume =>
       _lifecycleChannel.receiveBroadcastStream().map((e) => e as String);

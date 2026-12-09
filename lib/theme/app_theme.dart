@@ -1,215 +1,319 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
 
+/// The product palette. Context getters below react to live theme changes.
 class AppColors {
   AppColors._();
 
-  // ── Light theme base values ───────────────────────────────────────
-  static const _lPrimary = Color(0xFF6366F1);
-  static const _lPrimaryDark = Color(0xFF4F46E5);
-  static const _lPrimaryLight = Color(0xFFA5B4FC);
-  static const _lSecondary = Color(0xFF8B5CF6);
-  static const _lSecondaryDark = Color(0xFF7C3AED);
-  static const _lBackground = Color(0xFFF5F6FB);
+  static const _lPrimary = Color(0xFF436B18);
+  static const _lPrimaryDark = Color(0xFF365A10);
+  static const _lPrimaryLight = Color(0xFFE6F2D6);
+  static const _lSecondary = Color(0xFF477B78);
+  static const _lSecondaryDark = Color(0xFF2F625F);
+  static const _lBackground = Color(0xFFF5F7F2);
   static const _lSurface = Color(0xFFFFFFFF);
-  static const _lOnSurface = Color(0xFF13162B);
-  static const _lOnSurfaceVar = Color(0xFF5E6478);
-  static const _lOutline = Color(0xFFE2E5F0);
-  static const _lError = Color(0xFFEF4444);
-  static const _lWarning = Color(0xFFF59E0B);
-  static const _lSuccess = Color(0xFF10B981);
-  static const _lSurfaceVar = Color(0xFFECEFFB);
-  static const _lCardBorder = Color(0xFFE8EAF6);
+  static const _lOnSurface = Color(0xFF17201A);
+  static const _lOnSurfaceVar = Color(0xFF667166);
+  static const _lOutline = Color(0xFFDCE2D5);
+  static const _lError = Color(0xFFB23E3D);
+  static const _lWarning = Color(0xFF966411);
+  static const _lSuccess = Color(0xFF38763E);
+  static const _lSurfaceVar = Color(0xFFEEF2E8);
+  static const _lCardBorder = Color(0xFFE1E7DA);
 
-  static const gradientStart = Color(0xFF6366F1);
-  static const gradientMid = Color(0xFF7C6CF6);
-  static const gradientEnd = Color(0xFF8B5CF6);
-  static const gradientAccent = Color(0xFFA5B4FC);
+  static const gradientStart = Color(0xFF243B20);
+  static const gradientMid = Color(0xFF1B2925);
+  static const gradientEnd = Color(0xFF171D23);
+  static const gradientAccent = Color(0xFFC1F36B);
 
-  // ── Runtime brightness flag ────────────────────────────────────────
+  // Retained for callers that do not have a BuildContext.
   static bool _isDark = false;
-
-  static void setThemeBrightness(Brightness b) =>
-      _isDark = b == Brightness.dark;
-
-  // ── Theme-aware getters ────────────────────────────────────────────
+  static void setThemeBrightness(Brightness value) =>
+      _isDark = value == Brightness.dark;
   static Color get primary => _isDark ? DarkColors.primary : _lPrimary;
-  static Color get primaryDark => _isDark ? DarkColors.primaryDark : _lPrimaryDark;
-  static Color get primaryLight => _isDark ? DarkColors.primaryLight : _lPrimaryLight;
+  static Color get primaryDark =>
+      _isDark ? DarkColors.primaryDark : _lPrimaryDark;
+  static Color get primaryLight =>
+      _isDark ? DarkColors.primaryLight : _lPrimaryLight;
   static Color get secondary => _isDark ? DarkColors.secondary : _lSecondary;
-  static Color get secondaryDark => _isDark ? DarkColors.secondaryDark : _lSecondaryDark;
+  static Color get secondaryDark =>
+      _isDark ? DarkColors.secondaryDark : _lSecondaryDark;
   static Color get background => _isDark ? DarkColors.background : _lBackground;
   static Color get surface => _isDark ? DarkColors.surface : _lSurface;
   static Color get onSurface => _isDark ? DarkColors.onSurface : _lOnSurface;
-  static Color get onSurfaceVariant => _isDark ? DarkColors.onSurfaceVariant : _lOnSurfaceVar;
+  static Color get onSurfaceVariant =>
+      _isDark ? DarkColors.onSurfaceVariant : _lOnSurfaceVar;
   static Color get outline => _isDark ? DarkColors.outline : _lOutline;
   static Color get error => _isDark ? DarkColors.error : _lError;
   static Color get warning => _isDark ? DarkColors.warning : _lWarning;
   static Color get success => _isDark ? DarkColors.success : _lSuccess;
-  static Color get surfaceVariant => _isDark ? DarkColors.surfaceVariant : _lSurfaceVar;
+  static Color get surfaceVariant =>
+      _isDark ? DarkColors.surfaceVariant : _lSurfaceVar;
   static Color get cardBorder => _isDark ? DarkColors.cardBorder : _lCardBorder;
 }
 
 class DarkColors {
   DarkColors._();
-
-  static const primary = Color(0xFFA5B4FC);
-  static const primaryDark = Color(0xFF6366F1);
-  static const primaryLight = Color(0xFFC7D2FE);
-  static const secondary = Color(0xFFA78BFA);
-  static const secondaryDark = Color(0xFF8B5CF6);
-  static const background = Color(0xFF0B0E1F);
-  static const surface = Color(0xFF151935);
-  static const onSurface = Color(0xFFE9EBF8);
-  static const onSurfaceVariant = Color(0xFF8E93B3);
-  static const outline = Color(0xFF232748);
-  static const error = Color(0xFFF87171);
-  static const warning = Color(0xFFFBBF24);
-  static const success = Color(0xFF34D399);
-  static const surfaceVariant = Color(0xFF1D2145);
-  static const cardBorder = Color(0xFF232748);
+  static const primary = Color(0xFFC1F36B);
+  static const primaryDark = Color(0xFFB0E65C);
+  static const primaryLight = Color(0xFFE1FFAD);
+  static const secondary = Color(0xFF83C9C3);
+  static const secondaryDark = Color(0xFF5FACA5);
+  static const background = Color(0xFF0D1115);
+  static const surface = Color(0xFF171D23);
+  static const onSurface = Color(0xFFF3F6ED);
+  static const onSurfaceVariant = Color(0xFF9CA8AC);
+  static const outline = Color(0xFF2B343C);
+  static const error = Color(0xFFFF9290);
+  static const warning = Color(0xFFEDC879);
+  static const success = Color(0xFFA9DB79);
+  static const surfaceVariant = Color(0xFF202830);
+  static const cardBorder = Color(0xFF2A343B);
 }
 
-// ── Theme builders ──────────────────────────────────────────────────
+/// Motion only follows an interaction or a running operation; never an idle loop.
+abstract final class AppMotion {
+  static Duration duration(BuildContext context, [int milliseconds = 200]) =>
+      MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : Duration(milliseconds: milliseconds);
+}
 
-ThemeData buildAppTheme() {
+ThemeData buildAppTheme() => _buildTheme(false);
+ThemeData buildDarkTheme() => _buildTheme(true);
+
+ThemeData _buildTheme(bool dark) {
+  final surface = dark ? DarkColors.surface : AppColors._lSurface;
+  final background = dark ? DarkColors.background : AppColors._lBackground;
+  final foreground = dark ? DarkColors.onSurface : AppColors._lOnSurface;
+  final muted = dark ? DarkColors.onSurfaceVariant : AppColors._lOnSurfaceVar;
+  final outline = dark ? DarkColors.outline : AppColors._lOutline;
+  final primary = dark ? DarkColors.primary : AppColors._lPrimary;
+  final variant = dark ? DarkColors.surfaceVariant : AppColors._lSurfaceVar;
+  final brightness = dark ? Brightness.dark : Brightness.light;
+  final scheme =
+      ColorScheme.fromSeed(seedColor: primary, brightness: brightness).copyWith(
+    primary: primary,
+    onPrimary: dark ? DarkColors.background : Colors.white,
+    primaryContainer: dark ? const Color(0xFF293A1B) : const Color(0xFFE6F2D6),
+    onPrimaryContainer:
+        dark ? DarkColors.primaryLight : AppColors._lPrimaryDark,
+    secondary: dark ? DarkColors.secondary : AppColors._lSecondary,
+    onSecondary: dark ? DarkColors.background : Colors.white,
+    secondaryContainer:
+        dark ? const Color(0xFF203A39) : const Color(0xFFE1EFEC),
+    onSecondaryContainer:
+        dark ? DarkColors.secondary : AppColors._lSecondaryDark,
+    tertiary: dark ? DarkColors.warning : AppColors._lWarning,
+    surface: surface,
+    onSurface: foreground,
+    onSurfaceVariant: muted,
+    surfaceContainerLowest: background,
+    surfaceContainerLow: surface,
+    surfaceContainer: surface,
+    surfaceContainerHigh: variant,
+    surfaceContainerHighest: variant,
+    outline: outline,
+    outlineVariant: outline,
+    error: dark ? DarkColors.error : AppColors._lError,
+    onError: dark ? DarkColors.background : Colors.white,
+    surfaceTint: Colors.transparent,
+  );
   final base = ThemeData(
     useMaterial3: true,
-    brightness: Brightness.light,
-    colorScheme: ColorScheme.light(
-      primary: AppColors._lPrimary,
-      onPrimary: Colors.white,
-      primaryContainer: AppColors._lPrimaryLight.withValues(alpha: 0.15),
-      onPrimaryContainer: AppColors._lPrimaryDark,
-      secondary: AppColors._lSecondary,
-      onSecondary: Colors.white,
-      secondaryContainer: AppColors._lSecondary.withValues(alpha: 0.12),
-      onSecondaryContainer: AppColors._lSecondaryDark,
-      tertiary: AppColors._lWarning,
-      surface: AppColors._lSurface,
-      onSurface: AppColors._lOnSurface,
-      surfaceContainerHighest: AppColors._lSurfaceVar,
-      onSurfaceVariant: AppColors._lOnSurfaceVar,
-      outline: AppColors._lOutline,
-      error: AppColors._lError,
-      onError: Colors.white,
-    ),
-    scaffoldBackgroundColor: AppColors._lBackground,
-    cardTheme: const CardThemeData(
-      elevation: 1,
-      shadowColor: Color(0x1413162B),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
-    ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors._lSurface,
-      foregroundColor: AppColors._lOnSurface,
+    brightness: brightness,
+    colorScheme: scheme,
+    fontFamily: 'Manrope',
+    scaffoldBackgroundColor: background,
+    visualDensity: VisualDensity.standard,
+    materialTapTargetSize: MaterialTapTargetSize.padded,
+  );
+  final text = base.textTheme
+      .copyWith(
+        headlineLarge: TextStyle(
+            fontSize: 34,
+            fontWeight: FontWeight.w800,
+            height: 1.12,
+            letterSpacing: -1.3,
+            color: foreground),
+        headlineMedium: TextStyle(
+            fontSize: 29,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+            letterSpacing: -1,
+            color: foreground),
+        headlineSmall: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            height: 1.2,
+            letterSpacing: -.7,
+            color: foreground),
+        titleLarge: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            height: 1.25,
+            letterSpacing: -.4,
+            color: foreground),
+        titleMedium: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            height: 1.3,
+            color: foreground),
+        titleSmall: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w700, color: foreground),
+        bodyLarge: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            height: 1.5,
+            color: foreground),
+        bodyMedium: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            height: 1.5,
+            color: foreground),
+        bodySmall: TextStyle(fontSize: 12, height: 1.45, color: muted),
+        labelLarge: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w700, color: foreground),
+        labelMedium: TextStyle(
+            fontSize: 12, fontWeight: FontWeight.w700, color: foreground),
+        labelSmall: TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+            letterSpacing: .8,
+            color: muted),
+      )
+      .apply(fontFamily: 'Manrope');
+  return base.copyWith(
+    textTheme: text,
+    primaryTextTheme: text,
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      foregroundColor: foreground,
       elevation: 0,
-    ),
-    dividerTheme: const DividerThemeData(color: AppColors._lOutline, thickness: 0.5),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: AppColors._lSurface,
-      indicatorColor: AppColors._lPrimary.withValues(alpha: 0.12),
-      elevation: 8,
-      shadowColor: const Color(0x1413162B),
-      labelTextStyle: WidgetStatePropertyAll(
-        GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w500),
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      titleTextStyle: text.titleLarge,
+      systemOverlayStyle: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: brightness,
+        systemNavigationBarColor: background,
+        systemNavigationBarIconBrightness:
+            dark ? Brightness.light : Brightness.dark,
       ),
     ),
-    chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-    ),
-  );
-  return _applyTypography(base);
-}
-
-ThemeData buildDarkTheme() {
-  final base = ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: ColorScheme.dark(
-      primary: DarkColors.primary,
-      onPrimary: DarkColors.background,
-      primaryContainer: DarkColors.primaryLight.withValues(alpha: 0.15),
-      onPrimaryContainer: DarkColors.primary,
-      secondary: DarkColors.secondary,
-      onSecondary: DarkColors.background,
-      secondaryContainer: DarkColors.secondary.withValues(alpha: 0.12),
-      onSecondaryContainer: DarkColors.secondaryDark,
-      tertiary: DarkColors.warning,
-      surface: DarkColors.surface,
-      onSurface: DarkColors.onSurface,
-      surfaceContainerHighest: DarkColors.surfaceVariant,
-      onSurfaceVariant: DarkColors.onSurfaceVariant,
-      outline: DarkColors.outline,
-      error: DarkColors.error,
-      onError: DarkColors.background,
-    ),
-    scaffoldBackgroundColor: DarkColors.background,
-    cardTheme: const CardThemeData(
+    cardTheme: CardThemeData(
+      color: surface,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
-      color: DarkColors.surface,
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
-        side: BorderSide(color: DarkColors.cardBorder),
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: outline),
       ),
     ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: DarkColors.surface,
-      foregroundColor: DarkColors.onSurface,
-      elevation: 0,
-    ),
-    dividerTheme: const DividerThemeData(color: DarkColors.outline, thickness: 0.5),
+    dividerTheme: DividerThemeData(color: outline, thickness: 1, space: 1),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: DarkColors.surface,
-      indicatorColor: DarkColors.primary.withValues(alpha: 0.15),
-      elevation: 8,
-      labelTextStyle: WidgetStatePropertyAll(
-        GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w500),
-      ),
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      height: 76,
+      indicatorColor: primary,
+      indicatorShape:
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+            size: 23,
+            color: states.contains(WidgetState.selected)
+                ? scheme.onPrimary
+                : muted,
+          )),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+            fontFamily: 'Manrope',
+            fontSize: 10,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w800
+                : FontWeight.w600,
+            color: states.contains(WidgetState.selected) ? foreground : muted,
+          )),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: surface,
+      hintStyle: text.bodyMedium?.copyWith(color: muted),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      prefixIconColor: muted,
+      suffixIconColor: muted,
+      border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: outline)),
+      enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: outline)),
+      focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide(color: primary, width: 1.4)),
     ),
     chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-    ),
-  );
-  return _applyTypography(base);
-}
-
-ThemeData _applyTypography(ThemeData theme) {  final body = GoogleFonts.poppinsTextTheme(theme.textTheme);
-  return theme.copyWith(
-    textTheme: body,
-    appBarTheme: theme.appBarTheme.copyWith(
-      titleTextStyle: GoogleFonts.poppins(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        color: theme.brightness == Brightness.dark
-            ? DarkColors.onSurface
-            : AppColors._lOnSurface,
-      ),
-    ),
-    snackBarTheme: theme.snackBarTheme.copyWith(
-      behavior: SnackBarBehavior.floating,
+      backgroundColor: surface,
+      selectedColor: scheme.primaryContainer,
+      secondarySelectedColor: scheme.primaryContainer,
+      side: BorderSide(color: outline),
+      checkmarkColor: primary,
+      labelStyle: text.labelMedium,
+      secondaryLabelStyle:
+          text.labelMedium?.copyWith(color: scheme.onPrimaryContainer),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      ),
-    ),
+        style: FilledButton.styleFrom(
+      minimumSize: const Size(44, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      textStyle: text.labelLarge,
+    )),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+      minimumSize: const Size(44, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      side: BorderSide(color: outline),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      textStyle: text.labelLarge,
+    )),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
+        style: TextButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      textStyle: text.labelLarge,
+    )),
+    iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(minimumSize: const Size(44, 44))),
+    progressIndicatorTheme:
+        ProgressIndicatorThemeData(color: primary, linearTrackColor: variant),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: dark ? const Color(0xFF29333B) : const Color(0xFF23351E),
+      contentTextStyle:
+          text.bodyMedium?.copyWith(color: const Color(0xFFF3F6ED)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      titleTextStyle: text.titleLarge,
+      contentTextStyle: text.bodyMedium,
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+        cursorColor: primary,
+        selectionColor: primary.withValues(alpha: .25),
+        selectionHandleColor: primary),
   );
 }
 
-/// Theme-aware palette resolved from the current [BuildContext]. Calling
-/// `Theme.of` inside these getters creates a dependency on the Theme so the
-/// widgets rebuild whenever the app theme changes at runtime.
 extension AppColorsX on BuildContext {
   bool get _isDark => Theme.of(this).brightness == Brightness.dark;
-
   Color get appSurface => _isDark ? DarkColors.surface : AppColors._lSurface;
   Color get appBackground =>
       _isDark ? DarkColors.background : AppColors._lBackground;

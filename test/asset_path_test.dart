@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yuyu/services/asset_path.dart';
+import 'package:sykepticals_injector/services/asset_path.dart';
 
 void main() {
   test('accepts regular relative asset names', () {

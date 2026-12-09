@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yuyu/services/aes_crypto.dart';
+import 'package:sykepticals_injector/services/aes_crypto.dart';
 
 void main() {
   test('decrypts AES-256-CBC payload produced by openssl', () {

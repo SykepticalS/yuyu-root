@@ -23,9 +23,10 @@
     </queries>
 
     <application
-        android:label="Yuyu Root"
+        android:label="Sykepticals Injector"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true">
         <activity
             android:name=".MainActivity"
@@ -45,6 +46,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- Preserve explicit shortcuts from the earlier root fork. The main
+             activity above owns the only launcher intent filter. -->
+        <activity-alias
+            android:name="com.yuyu.dev.MainActivity"
+            android:targetActivity="com.sykepticals.injector.MainActivity"
+            android:exported="true" />
 
         <meta-data
             android:name="flutterEmbedding"

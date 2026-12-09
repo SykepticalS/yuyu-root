@@ -1,23 +1,39 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../state/app_state.dart';
-import '../theme/app_theme.dart';
 import '../widgets/app_image.dart';
+import '../widgets/catalog_components.dart';
+import '../widgets/operation_banner.dart';
 
-class HeroDetailScreen extends StatelessWidget {
+enum _DetailSection { skins, transforms, about }
+
+class HeroDetailScreen extends StatefulWidget {
   final HeroEntry hero;
 
   const HeroDetailScreen({super.key, required this.hero});
 
+  @override
+  State<HeroDetailScreen> createState() => _HeroDetailScreenState();
+}
+
+class _HeroDetailScreenState extends State<HeroDetailScreen> {
+  _DetailSection _section = _DetailSection.skins;
+
+  HeroEntry get hero => widget.hero;
+
+  // Preserve upstream pack resolution, including its fallback ordering.
   String _findSkinUrl(HeroEntry hero, Skin skin) {
-    for (final d in hero.defaultSkins) {
-      if (d.skinInfo == skin.id) return d.sc;
+    for (final item in hero.defaultSkins) {
+      if (item.skinInfo == skin.id) return item.sc;
     }
     for (final group in hero.skinToSkin) {
-      for (final s in group) {
-        if (s.skinInfo == skin.id) return s.sc;
+      for (final item in group) {
+        if (item.skinInfo == skin.id) return item.sc;
       }
     }
     if (hero.skinToSkin.isNotEmpty && hero.skinToSkin.first.isNotEmpty) {
@@ -26,429 +42,503 @@ class HeroDetailScreen extends StatelessWidget {
     return '';
   }
 
-  Skin? _skinForId(HeroEntry hero, int? id) {
+  Skin? _skinForId(int? id) {
     if (id == null) return null;
-    for (final s in hero.skins) {
-      if (s.id == id) return s;
+    for (final skin in hero.skins) {
+      if (skin.id == id) return skin;
     }
     return null;
   }
 
-  /// The last skin that has an image, falling back to the hero portrait.
-  String _bannerImage(HeroEntry hero) {
-    for (final s in hero.skins.reversed) {
-      if (s.image.isNotEmpty) return s.image;
+  String get _bannerImage {
+    for (final skin in hero.skins.reversed) {
+      if (skin.image.isNotEmpty) return skin.image;
     }
     return hero.heroInfo.portraitIcon;
   }
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
     return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            expandedHeight: 160,
-            backgroundColor: context.appSurface,
-            foregroundColor: context.appOnSurface,
-            flexibleSpace: FlexibleSpaceBar(
-              background: AppImage(url: _bannerImage(hero), fit: BoxFit.cover),
-            ),
-          ),
-          SliverToBoxAdapter(child: _Header(hero: hero)),
-          SliverToBoxAdapter(child: _Description(hero: hero)),
-          if (hero.skill.skillInfo.isNotEmpty)
-            SliverToBoxAdapter(child: _Skills(skill: hero.skill)),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                'Skins (${hero.skins.length})',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
+      bottomNavigationBar:
+          state.operation.running || state.operation.message.isNotEmpty
+              ? const SafeArea(top: false, child: OperationBanner())
+              : null,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final horizontal = constraints.maxWidth > 1040
+              ? (constraints.maxWidth - 1000) / 2
+              : 20.0;
+          final width = constraints.maxWidth - horizontal * 2;
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final skinColumns = width < 280 || textScale > 1.7
+              ? 1
+              : math.max(2, (width / 230).floor());
+          final skinWidth = (width - (skinColumns - 1) * 14) / skinColumns;
+          final transformColumns = width < 650 || textScale > 1.5
+              ? 1
+              : math.max(2, (width / 340).floor());
+          final transformWidth =
+              (width - (transformColumns - 1) * 16) / transformColumns;
+
+          return CustomScrollView(
+            key: PageStorageKey('hero-detail-${hero.heroInfo.id}'),
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                expandedHeight: constraints.maxWidth > 700 ? 310 : 238,
+                backgroundColor: const Color(0xFF11171C),
+                foregroundColor: Colors.white,
+                systemOverlayStyle: const SystemUiOverlayStyle(
+                  statusBarColor: Colors.transparent,
+                  statusBarIconBrightness: Brightness.light,
+                  statusBarBrightness: Brightness.dark,
                 ),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 170,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.56,
-              ),
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final skin = hero.skins[index];
-                return _SkinCard(
-                  hero: hero,
-                  skin: skin,
-                  downloadUrl: _findSkinUrl(hero, skin),
-                );
-              }, childCount: hero.skins.length),
-            ),
-          ),
-          if (hero.skinToSkin.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Text(
-                  'Skin to Skin',
-                  style: const TextStyle(
-                    fontSize: 18,
+                title: Text(
+                  hero.heroInfo.name,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: Colors.white,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 210,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: hero.skinToSkin.length,
-                  itemBuilder: (context, index) {
-                    final group = hero.skinToSkin[index];
-                    final from = _skinForId(
-                      hero,
-                      group.isEmpty ? null : group.first.skinInfo,
-                    );
-                    final to = _skinForId(
-                      hero,
-                      group.isEmpty ? null : group.last.skinInfo,
-                    );
-                    return _SkinToSkinCard(
-                      hero: hero,
-                      from: from,
-                      to: to,
-                      sc: group.isEmpty ? '' : group.last.sc,
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-          const SliverToBoxAdapter(child: SizedBox(height: 32)),
-        ],
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  final HeroEntry hero;
-
-  const _Header({required this.hero});
-
-  @override
-  Widget build(BuildContext context) {
-    final info = hero.heroInfo;
-    return Container(
-      color: context.appSurface,
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            info.name,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            [info.role, info.lane].where((e) => e.isNotEmpty).join(' • '),
-            style: TextStyle(
-              fontSize: 14,
-              color: context.appPrimaryDark,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (info.price.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Row(children: _priceRows(info.price)),
-          ],
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _priceRows(String price) {
-    final parts = price
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    final widgets = <Widget>[];
-    if (parts.isNotEmpty) {
-      widgets.add(
-        _PricePill(icon: Icons.payments_outlined, value: parts.first),
-      );
-    }
-    if (parts.length > 1) {
-      widgets.add(const SizedBox(width: 10));
-      widgets.add(_PricePill(icon: Icons.diamond_outlined, value: parts[1]));
-    }
-    return widgets;
-  }
-}
-
-class _PricePill extends StatelessWidget {
-  final IconData icon;
-  final String value;
-
-  const _PricePill({required this.icon, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: context.appSurfaceVariant,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: context.appOnSurfaceVariant),
-          const SizedBox(width: 4),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Description extends StatelessWidget {
-  final HeroEntry hero;
-
-  const _Description({required this.hero});
-
-  @override
-  Widget build(BuildContext context) {
-    final info = hero.heroInfo;
-    final stats = info.baseStats;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (info.quote.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                '"${info.quote}"',
-                style: TextStyle(
-                  color: context.appPrimaryDark,
-                  fontStyle: FontStyle.italic,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-          _infoRow(context, 'Specialty', info.specialty),
-          if (info.releaseDate.isNotEmpty)
-            _infoRow(context, 'Released', info.releaseDate),
-          if (info.price.isNotEmpty) _infoRow(context, 'Price', info.price),
-          if (stats.hp.isNotEmpty) ...[
-            const Padding(
-              padding: EdgeInsets.only(top: 10, bottom: 2),
-              child: Text(
-                'Base Stats',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-            _infoRow(context, 'HP', stats.hp),
-            if (stats.mana.isNotEmpty) _infoRow(context, 'Mana', stats.mana),
-            _infoRow(context, 'Physical Attack', stats.physicalAttack),
-            _infoRow(context, 'Physical Defense', stats.physicalDefense),
-            if (stats.movementSpeed.isNotEmpty)
-              _infoRow(context, 'Move Speed', stats.movementSpeed),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _infoRow(BuildContext context, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: context.appOnSurfaceVariant,
-              ),
-            ),
-          ),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            textAlign: TextAlign.end,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Skills extends StatelessWidget {
-  final Skill skill;
-
-  const _Skills({required this.skill});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appCardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Skills',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 12),
-          for (var i = 0; i < skill.skillInfo.length; i++) ...[
-            if (i > 0) const Divider(height: 20),
-            _SkillTile(
-              info: skill.skillInfo[i],
-              type: i < skill.skillType.length ? skill.skillType[i] : null,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _SkillTile extends StatelessWidget {
-  final SkillInfo info;
-  final String? type;
-
-  const _SkillTile({required this.info, this.type});
-
-  @override
-  Widget build(BuildContext context) {
-    final iconUrl = info.icons.isNotEmpty ? info.icons.first : '';
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (iconUrl.isNotEmpty)
-          Container(
-            width: 44,
-            height: 44,
-            margin: const EdgeInsets.only(right: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              color: context.appSurfaceVariant,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: AppImage(url: iconUrl, fit: BoxFit.cover),
-          ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    info.name,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
+                leading: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: IconButton(
+                    tooltip: 'Back to heroes',
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black.withValues(alpha: .32),
+                      foregroundColor: Colors.white,
                     ),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
                   ),
-                  if (type != null && type!.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.appPrimary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        type!,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: context.appPrimaryDark,
+                ),
+                flexibleSpace: FlexibleSpaceBar(
+                  collapseMode: MediaQuery.disableAnimationsOf(context)
+                      ? CollapseMode.pin
+                      : CollapseMode.parallax,
+                  background: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AppImage(url: _bannerImage, fit: BoxFit.cover),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color(0xAA0D1115),
+                              Color(0x110D1115),
+                              Color(0xDD0D1115),
+                            ],
+                            stops: [0, .48, 1],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                      Positioned(
+                        left: horizontal,
+                        right: horizontal,
+                        bottom: 22,
+                        child: Row(
+                          children: [
+                            CatalogPill(
+                              label: '${hero.skins.length} skins',
+                              icon: Icons.style_outlined,
+                              foreground: Colors.white,
+                              background: Colors.black.withValues(alpha: .35),
+                            ),
+                            const SizedBox(width: 8),
+                            if (hero.skinToSkin.isNotEmpty)
+                              Flexible(
+                                child: CatalogPill(
+                                  label: '${hero.skinToSkin.length} '
+                                      '${hero.skinToSkin.length == 1 ? 'transform' : 'transforms'}',
+                                  icon: Icons.swap_horiz_rounded,
+                                  foreground: Colors.white,
+                                  background: Colors.black.withValues(
+                                    alpha: .35,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                info.description,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: context.appOnSurfaceVariant,
-                  height: 1.4,
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 0),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MAKE IT YOURS',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.primary,
+                          letterSpacing: 2,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        hero.heroInfo.name,
+                        style: theme.textTheme.headlineLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (hero.heroInfo.role.isNotEmpty)
+                            CatalogPill(
+                              label: hero.heroInfo.role,
+                              icon: Icons.shield_outlined,
+                            ),
+                          if (hero.heroInfo.lane.isNotEmpty)
+                            CatalogPill(
+                              label: hero.heroInfo.lane,
+                              icon: Icons.route_outlined,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      if (!state.isReady) ...[
+                        _DetailNotice(
+                          icon: Icons.lock_outline_rounded,
+                          message:
+                              'Finish root setup in the Setup tab to enable injection. You can still browse and save skins.',
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  child: Row(
+                    children: [
+                      _SectionTab(
+                        label: 'Skins',
+                        selected: _section == _DetailSection.skins,
+                        onTap: () =>
+                            setState(() => _section = _DetailSection.skins),
+                      ),
+                      if (hero.skinToSkin.isNotEmpty)
+                        _SectionTab(
+                          label: 'Transforms',
+                          selected: _section == _DetailSection.transforms,
+                          onTap: () => setState(
+                            () => _section = _DetailSection.transforms,
+                          ),
+                        ),
+                      _SectionTab(
+                        label: 'Hero info',
+                        selected: _section == _DetailSection.about,
+                        onTap: () =>
+                            setState(() => _section = _DetailSection.about),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_section == _DetailSection.skins) ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 16),
+                  sliver: SliverToBoxAdapter(
+                    child: _SectionHeading(
+                      title: 'Skin collection',
+                      subtitle: 'Save a favorite or apply a new look.',
+                    ),
+                  ),
+                ),
+                if (hero.skins.isEmpty)
+                  const SliverToBoxAdapter(
+                    child: CatalogFeedback(
+                      icon: Icons.style_outlined,
+                      title: 'No skins listed yet.',
+                      message:
+                          'This hero’s skins will appear when the catalog is updated.',
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.symmetric(horizontal: horizontal),
+                    sliver: SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: skinColumns,
+                        mainAxisSpacing: 14,
+                        crossAxisSpacing: 14,
+                        mainAxisExtent:
+                            skinWidth * 1.15 + 150 * textScale.clamp(1, 2),
+                      ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final skin = hero.skins[index];
+                        final url = _findSkinUrl(hero, skin);
+                        return _SkinCard(
+                          key: ValueKey('skin-${skin.id}-${skin.name}'),
+                          hero: hero,
+                          skin: skin,
+                          downloadUrl: url,
+                          onInject: () => state.injectSkin(
+                            hero,
+                            skin.name,
+                            skin.image,
+                            url,
+                          ),
+                        );
+                      }, childCount: hero.skins.length),
+                    ),
+                  ),
+              ] else if (_section == _DetailSection.transforms) ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 16),
+                  sliver: const SliverToBoxAdapter(
+                    child: _SectionHeading(
+                      title: 'Skin to skin',
+                      subtitle:
+                          'Start with a skin you own, then apply its target look.',
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  sliver: SliverGrid(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: transformColumns,
+                      mainAxisSpacing: 16,
+                      crossAxisSpacing: 16,
+                      mainAxisExtent:
+                          transformWidth * .56 + 182 * textScale.clamp(1, 2),
+                    ),
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final group = hero.skinToSkin[index];
+                      final from = _skinForId(
+                        group.isEmpty ? null : group.first.skinInfo,
+                      );
+                      final to = _skinForId(
+                        group.isEmpty ? null : group.last.skinInfo,
+                      );
+                      final sc = group.isEmpty ? '' : group.last.sc;
+                      return _SkinToSkinCard(
+                        key: ValueKey('transform-$index'),
+                        hero: hero,
+                        from: from,
+                        to: to,
+                        sc: sc,
+                        onInject: () => state.injectSkinToSkin(
+                          hero,
+                          from!.name,
+                          to!.name,
+                          sc,
+                        ),
+                      );
+                    }, childCount: hero.skinToSkin.length),
+                  ),
+                ),
+              ] else ...[
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 0),
+                  sliver: SliverToBoxAdapter(child: _HeroOverview(hero: hero)),
+                ),
+                if (hero.skill.skillInfo.isNotEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(horizontal, 26, horizontal, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: _Skills(skill: hero.skill),
+                    ),
+                  ),
+              ],
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 28 + MediaQuery.paddingOf(context).bottom,
                 ),
               ),
             ],
-          ),
-        ),
-      ],
+          );
+        },
+      ),
     );
   }
+}
+
+class _SectionTab extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _SectionTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: AnimatedContainer(
+          duration: catalogMotionDuration(context),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: selected ? colors.primary : colors.surface,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(
+              color: selected ? colors.primary : colors.outlineVariant,
+            ),
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 13,
+                ),
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: selected
+                            ? colors.onPrimary
+                            : colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  final String title;
+  final String subtitle;
+
+  const _SectionHeading({required this.title, required this.subtitle});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.5),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  height: 1.5,
+                ),
+          ),
+        ],
+      );
+}
+
+class _DetailNotice extends StatelessWidget {
+  final IconData icon;
+  final String message;
+  final Color color;
+  const _DetailNotice({
+    required this.icon,
+    required this.message,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: color.withValues(alpha: .18)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: color, height: 1.5),
+              ),
+            ),
+          ],
+        ),
+      );
 }
 
 class _SkinCard extends StatelessWidget {
   final HeroEntry hero;
   final Skin skin;
   final String downloadUrl;
+  final VoidCallback onInject;
 
   const _SkinCard({
+    super.key,
     required this.hero,
     required this.skin,
     required this.downloadUrl,
+    required this.onInject,
   });
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final isFavorite = state.isFavorite(hero.heroInfo.id, skin.name);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final favorite = state.isFavorite(hero.heroInfo.id, skin.name);
     final injected = state.isActiveSkin(hero.heroInfo.id, skin.name);
-    // True if THIS specific skin is the active one for this hero.
-    // Any other skin for the same hero will have injected==false and can be re-injected.
-    final injecting =
-        state.operation.running &&
+    final injecting = state.operation.running &&
         state.operation.activeKey == '${hero.heroInfo.id}:${skin.name}';
     final available = downloadUrl.isNotEmpty;
+    final enabled =
+        available && state.isReady && !state.operation.running && !injected;
+    final buttonLabel = injected
+        ? 'Active'
+        : !available
+            ? 'Unavailable'
+            : !state.isReady
+                ? 'Setup required'
+                : state.operation.running
+                    ? 'Please wait'
+                    : 'Inject';
 
-    return Container(
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: injected
-              ? context.appPrimary.withValues(alpha: 0.6)
-              : context.appCardBorder,
-          width: injected ? 1.5 : 1,
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(
+          color: injected ? colors.primary : colors.outlineVariant,
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -460,140 +550,128 @@ class _SkinCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 AppImage(url: skin.image, fit: BoxFit.cover),
-                if (injected)
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x33000000),
+                        Colors.transparent,
+                        Color(0x55000000),
+                      ],
+                    ),
+                  ),
+                ),
+                if (skin.type.isNotEmpty)
                   Positioned(
-                    top: 4,
-                    left: 4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: context.appPrimary,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Text(
-                        'Active',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    left: 10,
+                    right: 52,
+                    top: 11,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: CatalogPill(
+                        label: skin.type,
+                        foreground: Colors.white,
+                        background: const Color(0xA611171C),
                       ),
                     ),
                   ),
                 Positioned(
-                  top: 2,
-                  right: 2,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () async {
-                        if (isFavorite) {
-                          await state.removeFavorite(
-                            hero.heroInfo.id,
-                            skin.name,
-                          );
-                        } else {
-                          await state.addFavorite(
-                            hero,
-                            skin.name,
-                            skin.image,
-                            downloadUrl,
-                          );
-                        }
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          isFavorite
-                              ? Icons.star_rounded
-                              : Icons.star_border_rounded,
-                          color: isFavorite
-                              ? context.appWarning
-                              : context.appOnSurface,
-                          size: 22,
-                        ),
-                      ),
+                  right: 6,
+                  top: 6,
+                  child: IconButton(
+                    tooltip: favorite
+                        ? 'Remove from favorites'
+                        : 'Save to favorites',
+                    style: IconButton.styleFrom(
+                      backgroundColor: const Color(0xC911171C),
+                      foregroundColor:
+                          favorite ? const Color(0xFFC1F36B) : Colors.white,
+                    ),
+                    onPressed: () async {
+                      if (favorite) {
+                        await state.removeFavorite(hero.heroInfo.id, skin.name);
+                      } else {
+                        await state.addFavorite(
+                          hero,
+                          skin.name,
+                          skin.image,
+                          downloadUrl,
+                        );
+                      }
+                    },
+                    icon: Icon(
+                      favorite
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_outline_rounded,
+                      size: 20,
                     ),
                   ),
                 ),
+                if (injected)
+                  Positioned(
+                    left: 10,
+                    bottom: 10,
+                    child: CatalogPill(
+                      label: 'Active',
+                      icon: Icons.check_rounded,
+                      foreground: colors.onPrimary,
+                      background: colors.primary,
+                    ),
+                  ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   skin.name,
-                  textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    height: 1.25,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 5),
                 Text(
-                  available ? skin.type : 'Not available',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: context.appPrimaryDark),
+                  available ? hero.heroInfo.name : 'No pack available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 14),
                 if (injecting)
-                  Column(
-                    children: [
-                      LinearProgressIndicator(
-                        value: state.operation.stepFraction,
-                        minHeight: 4,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        state.operation.stepLabel.isEmpty
-                            ? 'Injecting...'
-                            : state.operation.stepLabel,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: context.appOnSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: CatalogProgress(
+                      value: state.operation.stepFraction,
+                      label: state.operation.stepLabel,
+                    ),
                   )
                 else
                   FilledButton(
-                    onPressed:
-                        available &&
-                            state.isReady &&
-                            !state.operation.running &&
-                            !injected
-                        ? () => state.injectSkin(
-                            hero,
-                            skin.name,
-                            skin.image,
-                            downloadUrl,
-                          )
-                        : null,
+                    onPressed: enabled ? onInject : null,
                     style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
                     ),
                     child: Text(
-                      injected
-                          ? 'Active'
-                          : state.isReady
-                          ? 'Inject'
-                          : 'Setup required',
+                      buttonLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
               ],
@@ -610,104 +688,463 @@ class _SkinToSkinCard extends StatelessWidget {
   final Skin? from;
   final Skin? to;
   final String sc;
+  final VoidCallback onInject;
 
   const _SkinToSkinCard({
+    super.key,
     required this.hero,
     required this.from,
     required this.to,
     required this.sc,
+    required this.onInject,
   });
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    final colors = Theme.of(context).colorScheme;
     final label = '${from?.name ?? '?'} → ${to?.name ?? '?'}';
-    final injecting =
-        state.operation.running &&
+    final injecting = state.operation.running &&
         state.operation.activeKey == '${hero.heroInfo.id}:$label';
-    final enabled =
-        sc.isNotEmpty &&
-        state.isReady &&
-        !state.operation.running &&
-        from != null &&
-        to != null;
+    final injected = state.isActiveSkin(hero.heroInfo.id, label);
+    final available = sc.isNotEmpty && from != null && to != null;
+    final enabled = available && state.isReady && !state.operation.running;
 
-    return Container(
-      width: 170,
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: context.appCardBorder),
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(
+          color: injected ? colors.primary : colors.outlineVariant,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: AppImage(url: to?.image ?? '', fit: BoxFit.cover),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: AppImage(
+                        url: from?.image ?? '',
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Container(width: 3, color: colors.surface),
+                    Expanded(
+                      child: AppImage(url: to?.image ?? '', fit: BoxFit.cover),
+                    ),
+                  ],
+                ),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: colors.surface, width: 3),
+                    ),
+                    child: Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 21,
+                      color: colors.onPrimary,
+                    ),
+                  ),
+                ),
+                if (injected)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: CatalogPill(
+                      label: 'Active',
+                      icon: Icons.check_rounded,
+                      foreground: colors.onPrimary,
+                      background: colors.primary,
+                    ),
+                  ),
+              ],
+            ),
           ),
           Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _TransformEndpoint(
+                        label: 'FROM',
+                        name: from?.name ?? 'Unknown skin',
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: _TransformEndpoint(
+                        label: 'TO',
+                        name: to?.name ?? 'Unknown skin',
+                        highlighted: true,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 17),
                 if (injecting)
-                  Column(
-                    children: [
-                      LinearProgressIndicator(
-                        value: state.operation.stepFraction,
-                        minHeight: 3,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        state.operation.stepLabel.isEmpty
-                            ? 'Injecting...'
-                            : state.operation.stepLabel,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: context.appOnSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: CatalogProgress(
+                      value: state.operation.stepFraction,
+                      label: state.operation.stepLabel,
+                    ),
                   )
                 else
                   FilledButton(
-                    onPressed: enabled
-                        ? () => state.injectSkinToSkin(
-                            hero,
-                            from!.name,
-                            to!.name,
-                            sc,
-                          )
-                        : null,
+                    onPressed: enabled ? onInject : null,
                     style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(13),
                       ),
                     ),
-                    child: Text(state.isReady ? 'Transform' : 'Setup required'),
+                    child: Text(
+                      !available
+                          ? 'Unavailable'
+                          : !state.isReady
+                              ? 'Setup required'
+                              : state.operation.running
+                                  ? 'Please wait'
+                                  : injected
+                                      ? 'Reapply transform'
+                                      : 'Apply transform',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _TransformEndpoint extends StatelessWidget {
+  final String label;
+  final String name;
+  final bool highlighted;
+
+  const _TransformEndpoint({
+    required this.label,
+    required this.name,
+    this.highlighted = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: highlighted
+                ? theme.colorScheme.primary
+                : theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 1.5,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          name,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+            height: 1.3,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HeroOverview extends StatelessWidget {
+  final HeroEntry hero;
+
+  const _HeroOverview({required this.hero});
+
+  @override
+  Widget build(BuildContext context) {
+    final info = hero.heroInfo;
+    final stats = info.baseStats;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final values = [
+      ('HP', stats.hp, Icons.favorite_border_rounded),
+      ('Mana', stats.mana, Icons.water_drop_outlined),
+      ('Physical attack', stats.physicalAttack, Icons.bolt_rounded),
+      ('Physical defense', stats.physicalDefense, Icons.shield_outlined),
+      ('Move speed', stats.movementSpeed, Icons.speed_rounded),
+    ].where((value) => value.$2.isNotEmpty).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeading(
+          title: 'Know your hero',
+          subtitle: 'Role, attributes, and abilities at a glance.',
+        ),
+        const SizedBox(height: 18),
+        if (info.quote.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .07),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: colors.primary.withValues(alpha: .2)),
+            ),
+            child: Text(
+              '“${info.quote}”',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w500,
+                height: 1.6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Column(
+            children: [
+              if (info.specialty.isNotEmpty)
+                _InfoRow(label: 'Specialty', value: info.specialty),
+              if (info.releaseDate.isNotEmpty)
+                _InfoRow(label: 'Released', value: info.releaseDate),
+              if (info.price.isNotEmpty)
+                _InfoRow(label: 'Price', value: info.price),
+              if (info.specialty.isEmpty &&
+                  info.releaseDate.isEmpty &&
+                  info.price.isEmpty)
+                const _InfoRow(
+                  label: 'Details',
+                  value: 'Not listed in the catalog',
+                ),
+            ],
+          ),
+        ),
+        if (values.isNotEmpty) ...[
+          const SizedBox(height: 24),
+          Text(
+            'Base attributes',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+              final count = constraints.maxWidth < 290 || scale > 1.5
+                  ? 1
+                  : constraints.maxWidth > 700
+                      ? 3
+                      : 2;
+              final itemWidth =
+                  (constraints.maxWidth - (count - 1) * 10) / count;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: values
+                    .map(
+                      (value) => SizedBox(
+                        width: itemWidth,
+                        child: Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(17),
+                            border: Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(value.$3, size: 19, color: colors.primary),
+                              const SizedBox(height: 12),
+                              Text(
+                                value.$2,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                value.$1,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _InfoRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 2,
+              child: Text(
+                label,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              flex: 3,
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(fontWeight: FontWeight.w700, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _Skills extends StatelessWidget {
+  final Skill skill;
+
+  const _Skills({required this.skill});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Abilities',
+            style: Theme.of(context)
+                .textTheme
+                .titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.5),
+          ),
+          const SizedBox(height: 14),
+          for (var index = 0; index < skill.skillInfo.length; index++) ...[
+            if (index > 0) const SizedBox(height: 10),
+            _SkillTile(
+              info: skill.skillInfo[index],
+              type: index < skill.skillType.length
+                  ? skill.skillType[index]
+                  : null,
+            ),
+          ],
+        ],
+      );
+}
+
+class _SkillTile extends StatelessWidget {
+  final SkillInfo info;
+  final String? type;
+
+  const _SkillTile({required this.info, this.type});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final iconUrl = info.icons.isNotEmpty ? info.icons.first : '';
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: BorderSide(color: colors.outlineVariant),
+    );
+    return ExpansionTile(
+      backgroundColor: colors.surface,
+      collapsedBackgroundColor: colors.surface,
+      shape: shape,
+      collapsedShape: shape,
+      expansionAnimationStyle: AnimationStyle(
+        duration: catalogMotionDuration(context),
+        reverseDuration: catalogMotionDuration(context),
+      ),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+      leading: iconUrl.isEmpty
+          ? Icon(Icons.auto_awesome_outlined, color: colors.primary)
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: AppImage(url: iconUrl, fit: BoxFit.cover),
+              ),
+            ),
+      title: Text(
+        info.name,
+        style: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      subtitle: type == null || type!.isEmpty
+          ? null
+          : Text(
+              type!,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            info.description,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+              height: 1.6,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,11 +1,11 @@
-package com.yuyu.dev.engine
+package com.sykepticals.injector.engine
 
 import android.content.Context
 import android.os.Environment
-import com.yuyu.dev.root.PathPolicy
-import com.yuyu.dev.root.RootAccess
-import com.yuyu.dev.root.RootScripts
-import com.yuyu.dev.root.SafeArchive
+import com.sykepticals.injector.root.PathPolicy
+import com.sykepticals.injector.root.RootAccess
+import com.sykepticals.injector.root.RootScripts
+import com.sykepticals.injector.root.SafeArchive
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
@@ -25,7 +25,7 @@ data class GameTarget(
     val privateRoot: File
 )
 
-object YuyuEngine {
+object InjectorEngine {
     private val supportedPackages = listOf(
         "com.mobile.legends", "com.vng.mlbbvn", "com.mobilelegends.hwag",
         "com.mobilelegends.mi", "com.hhgame.mlbbvn", "com.mobile.legends.usa",
@@ -181,7 +181,7 @@ object YuyuEngine {
     }
 
     private suspend fun runScript(contents: String) = withContext(Dispatchers.IO) {
-        val script = File.createTempFile("yuyu-root-", ".sh", appContext.cacheDir)
+        val script = File.createTempFile("sykepticals-injector-", ".sh", appContext.cacheDir)
         try {
             script.writeText(contents)
             RootAccess.run(appContext) { shell -> RootAccess.execute(shell, script) }
