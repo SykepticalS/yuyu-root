@@ -140,7 +140,7 @@ class _CosmeticsScreenState extends State<CosmeticsScreen> {
                 ),
               )
             else ...[
-              if (loading || error != null)
+              if (loading || error != null || state.cosmeticCatalogFromDisk(_category))
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                   sliver: SliverToBoxAdapter(
@@ -150,7 +150,9 @@ class _CosmeticsScreenState extends State<CosmeticsScreen> {
                           : Icons.cloud_off_rounded,
                       message: loading
                           ? 'Refreshing this collection…'
-                          : 'Couldn’t refresh. Your previously loaded collection is still available.',
+                          : error != null
+                              ? 'Couldn’t refresh. Your previously loaded collection is still available.'
+                              : 'Saved catalog · refresh when connected',
                     ),
                   ),
                 ),

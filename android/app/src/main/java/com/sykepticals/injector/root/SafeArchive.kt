@@ -45,6 +45,34 @@ object SafeArchive {
         return ZipFile(source).use(::inspect)
     }
 
+    /** Verify every file's bytes and CRC without extracting or acquiring
+     * elevated access. A corrupt offline pack must never be treated as ready. */
+    fun verify(source: File): List<Entry> {
+        require(source.isFile && source.length() in 1..MAX_DOWNLOAD_BYTES) { "Archive is missing, empty or too large" }
+        return ZipFile(source).use { zip ->
+            val entries = inspect(zip).filter { !it.directory }
+            var total = 0L
+            val buffer = ByteArray(64 * 1024)
+            for (entry in entries) {
+                var read = 0L
+                val crc = CRC32()
+                zip.getInputStream(zip.getEntry(entry.name)).use { input ->
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        read += count
+                        total += count
+                        require(read <= entry.size && total <= MAX_BYTES) { "Archive expands beyond its declared size" }
+                        crc.update(buffer, 0, count)
+                    }
+                }
+                require(read == entry.size && crc.value == entry.crc) { "Archive size or CRC check failed: ${entry.name}" }
+            }
+            entries
+        }
+    }
+
     fun extract(source: File, staging: File): List<Entry> {
         require(source.isFile && source.length() in 1..MAX_DOWNLOAD_BYTES) { "Archive is missing, empty or too large" }
         require(staging.isDirectory && staging.listFiles()?.isEmpty() == true) { "Staging directory must be empty" }

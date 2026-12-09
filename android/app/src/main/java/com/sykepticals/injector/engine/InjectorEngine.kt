@@ -35,6 +35,8 @@ data class GameTarget(
 object InjectorEngine {
     private lateinit var appContext: Context
     private val mutationMutex = Mutex()
+    private val packMutex = Mutex()
+    private const val OFFLINE_PACK_LIMIT = 2L * 1024 * 1024 * 1024
     private val client = OkHttpClient.Builder()
         .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -78,21 +80,28 @@ object InjectorEngine {
         ?: throw IllegalStateException("Mobile Legends is not installed for this Android user")
 
     private fun cacheFile(file: File): File =
-        PathPolicy.localFile(File(appContext.cacheDir, "skin_cache"), file)
+        PathPolicy.localFile(File(appContext.filesDir, "skin_cache"), file)
 
     suspend fun downloadFile(url: String, destination: File): Boolean = withContext(Dispatchers.IO) {
+        packMutex.withLock {
         val dest = cacheFile(destination)
-        if (dest.isFile && runCatching { SafeArchive.inspect(dest) }.isSuccess) return@withContext true
+        if (dest.isFile && runCatching { SafeArchive.verify(dest) }.isSuccess) return@withLock true
         val request = Request.Builder().url(url).build()
         require(request.url.isHttps) { "Asset downloads must use HTTPS" }
         check(dest.parentFile!!.isDirectory || dest.parentFile!!.mkdirs()) { "Cannot create skin cache" }
+        val retained = dest.parentFile!!.listFiles()
+            ?.filter { it != dest && it.name.endsWith(".zip") &&
+                Files.isRegularFile(it.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) }
+            ?.sumOf { it.length() } ?: 0L
+        val remaining = minOf(SafeArchive.MAX_DOWNLOAD_BYTES, OFFLINE_PACK_LIMIT - retained)
+        require(remaining > 0) { "Offline storage is full; clear downloaded packs in Settings" }
         val temporary = cacheFile(File(dest.parentFile, "${dest.name}.tmp"))
         try {
             client.newCall(request).execute().use { response ->
                 check(response.isSuccessful) { "HTTP ${response.code}" }
                 val body = response.body ?: error("Response body is empty")
                 val expected = body.contentLength()
-                require(expected <= SafeArchive.MAX_DOWNLOAD_BYTES) { "Download is too large" }
+                require(expected <= remaining) { "Download exceeds the available offline storage or archive size limit" }
                 var total = 0L
                 FileOutputStream(temporary).use { output ->
                     body.byteStream().use { input ->
@@ -102,25 +111,26 @@ object InjectorEngine {
                             if (count < 0) break
                             if (count == 0) continue
                             total += count
-                            require(total <= SafeArchive.MAX_DOWNLOAD_BYTES) { "Download is too large" }
+                            require(total <= remaining) { "Download exceeds the available offline storage or archive size limit" }
                             output.write(buffer, 0, count)
                         }
                     }
                 }
                 check(total > 0 && (expected < 0 || total == expected)) { "Download is empty or incomplete" }
-                SafeArchive.inspect(temporary)
+                SafeArchive.verify(temporary)
                 check(temporary.renameTo(dest)) { "Cannot save downloaded archive" }
             }
             true
         } finally {
             temporary.delete()
         }
+        }
     }
 
     suspend fun listZipEntries(source: File): List<Pair<String, Long>> = withContext(Dispatchers.IO) {
         val zip = cacheFile(source)
         if (!zip.exists()) return@withContext emptyList()
-        SafeArchive.inspect(zip).filter { !it.directory }.map { it.name to it.size }
+        SafeArchive.verify(zip).map { it.name to it.size }
     }
 
     suspend fun unzip(source: File, target: File, accessMethod: AccessMethod = AccessMethod.ROOT) = withContext(Dispatchers.IO) {

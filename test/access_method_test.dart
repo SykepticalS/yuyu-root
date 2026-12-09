@@ -79,7 +79,7 @@ void main() {
       },
     ));
     messenger.setMockMethodCallHandler(paths, (call) async {
-      expect(call.method, 'getTemporaryDirectory');
+      expect(call.method, 'getApplicationSupportDirectory');
       return temporary.path;
     });
     messenger.setMockMethodCallHandler(channel, (call) async {

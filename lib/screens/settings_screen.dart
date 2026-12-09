@@ -11,6 +11,30 @@ import '../widgets/utility_widgets.dart';
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
+  Future<void> _confirmClearPacks(BuildContext context, AppState state) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Remove offline packs?'),
+        content: const Text('This removes downloaded ZIPs from this app only. '
+            'Your catalog, favorites, history and installed skins remain. '
+            'You will need to download the packs again before applying them.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove downloads'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await state.clearOfflinePacks();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -90,6 +114,34 @@ class SettingsScreen extends StatelessWidget {
                   height: 1.5,
                   color: context.appOnSurfaceVariant,
                 ),
+              ),
+            ),
+            const SizedBox(height: 28),
+            const UtilitySectionHeading(
+              title: 'Offline storage',
+              subtitle: 'Keep your last catalog and downloaded skin packs.',
+            ),
+            const SizedBox(height: 14),
+            UtilityCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Catalogs stay available until you refresh them. Downloaded '
+                    'packs are saved in private app storage (up to 2 GB), '
+                    'without automatic expiry. Save favorites offline in Library.',
+                    style: TextStyle(color: context.appOnSurfaceVariant,
+                        fontSize: 12, height: 1.5),
+                  ),
+                  const SizedBox(height: 14),
+                  OutlinedButton.icon(
+                    onPressed: state.operation.running
+                        ? null
+                        : () => _confirmClearPacks(context, state),
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Clear downloaded packs'),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 28),

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +9,7 @@ import '../brand/app_brand.dart';
 import '../models/models.dart';
 import '../services/asset_path.dart';
 import '../services/engine_service.dart';
+import '../services/pack_store.dart';
 
 class OperationState {
   final bool running;
@@ -66,6 +66,13 @@ class AppState extends ChangeNotifier {
   List<HeroEntry> _heroes = [];
   bool _loading = true;
   String? _loadError;
+  bool _heroLoadInFlight = false;
+  bool _heroCatalogFromDisk = false;
+  final Set<CosmeticCategory> _cosmeticsFromDisk = {};
+
+  bool get heroCatalogFromDisk => _heroCatalogFromDisk;
+  bool cosmeticCatalogFromDisk(CosmeticCategory category) =>
+      _cosmeticsFromDisk.contains(category);
 
   List<Favorite> _favorites = [];
   List<InjectedSkin> _manifest = [];
@@ -204,7 +211,6 @@ class AppState extends ChangeNotifier {
 
     _loadHeroes();
     await refreshEnv();
-    cleanupCache();
 
     if (!_disposed) {
       _resumeSub = EngineService.onResume.listen((_) => refreshEnv());
@@ -445,20 +451,39 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadHeroes() async {
+  Future<void> _loadHeroes({bool refresh = false}) async {
+    if (_heroLoadInFlight || _disposed) return;
+    _heroLoadInFlight = true;
     _loading = true;
     _loadError = null;
     _notifyStateChanged();
     try {
-      _heroes = await LuminaApi.fetchHeroes();
+      if (_heroes.isEmpty) {
+        final saved = await LuminaApi.readCachedHeroes();
+        if (_disposed) return;
+        if (saved != null) {
+          _heroes = saved;
+          _heroCatalogFromDisk = true;
+          _notifyStateChanged();
+          if (!refresh) return;
+        }
+      }
+      final fresh = await LuminaApi.fetchHeroes();
+      if (fresh.isEmpty && _heroes.isNotEmpty) {
+        throw const FormatException('Server returned an empty catalog');
+      }
+      _heroes = fresh;
+      _heroCatalogFromDisk = false;
     } catch (e) {
       _loadError = e.toString();
+    } finally {
+      _loading = false;
+      _heroLoadInFlight = false;
+      _notifyStateChanged();
     }
-    _loading = false;
-    _notifyStateChanged();
   }
 
-  Future<void> reloadHeroes() => _loadHeroes();
+  Future<void> reloadHeroes() => _loadHeroes(refresh: true);
 
   bool isFavorite(int heroId, String skinName) =>
       _favorites.any((f) => f.heroId == heroId && f.skinName == skinName);
@@ -498,53 +523,64 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  String _safeName(Favorite fav) => '${fav.heroName}-${fav.skinName}'
-      .replaceAll(RegExp(r'[^A-Za-z0-9._\-]'), '_');
-
-  Future<File> _cachedZip(Favorite fav) async {
-    final cache = await EngineService.cacheDir();
-    await cache.create(recursive: true);
-    return File('${cache.path}/${_safeName(fav)}.zip');
-  }
-
-  Future<void> _deleteCachedZip(File zip) async {
+  /// Explicit download-only operation; no game access or permission prompt.
+  Future<void> prepareFavoritesOffline() async {
+    if (_operationBusy || _favorites.isEmpty) return;
+    final targets = List<Favorite>.of(_favorites);
+    _operation = OperationState(
+        running: true, message: 'Saving favorites offline', total: targets.length);
+    _notifyStateChanged();
+    await _acquireOpLock();
     try {
-      if (zip.existsSync()) await zip.delete();
-    } catch (_) {}
-  }
-
-  Future<void> cleanupCache({int maxFiles = 50, int maxAgeDays = 7}) async {
-    try {
-      final cache = await EngineService.cacheDir();
-      if (!await cache.exists()) return;
-      final files = cache.listSync().whereType<File>().toList();
-      final now = DateTime.now();
-      for (final f in files) {
+      final failures = <String>[];
+      var saved = 0;
+      for (var i = 0; i < targets.length; i++) {
+        final target = targets[i];
+        void report(String step) {
+          _operation = OperationState(
+            running: true,
+            message: 'Saving ${target.skinName} offline',
+            done: i,
+            total: targets.length,
+            stepLabel: step,
+          );
+          _notifyStateChanged();
+        }
         try {
-          final stat = f.statSync();
-          final age = now.difference(stat.modified).inDays;
-          if (age > maxAgeDays) {
-            await f.delete();
-            continue;
-          }
-        } catch (_) {}
-      }
-      final remaining = cache.listSync().whereType<File>().toList();
-      if (remaining.length > maxFiles) {
-        remaining.sort((a, b) {
-          try {
-            return a.statSync().modified.compareTo(b.statSync().modified);
-          } catch (_) {
-            return 0;
-          }
-        });
-        for (var i = 0; i < remaining.length - maxFiles; i++) {
-          try {
-            await remaining[i].delete();
-          } catch (_) {}
+          await PackStore.prepare(target.skinSc, onStatus: report);
+          saved++;
+        } catch (e) {
+          failures.add('${target.skinName}: ${_msg(e)}');
         }
       }
-    } catch (_) {}
+      _operation = OperationState(
+        message: 'Saved $saved/${targets.length} packs for offline use'
+            '${failures.isEmpty ? "" : "\n${failures.take(8).join('\n')}"}'
+            '${failures.length > 8 ? "\n…and ${failures.length - 8} more" : ""}',
+        done: saved,
+        total: targets.length,
+      );
+    } finally {
+      _releaseOpLock();
+      _notifyStateChanged();
+    }
+  }
+
+  Future<void> clearOfflinePacks() async {
+    if (_operationBusy) return;
+    _operation = const OperationState(
+      running: true, message: 'Clearing saved downloads');
+    _notifyStateChanged();
+    await _acquireOpLock();
+    try {
+      final count = await PackStore.clear();
+      _operation = OperationState(message: 'Removed $count saved downloads');
+    } catch (e) {
+      _operation = OperationState(message: 'Failed: ${_msg(e)}');
+    } finally {
+      _releaseOpLock();
+      _notifyStateChanged();
+    }
   }
 
   Future<void> _acquireOpLock() async {
@@ -594,51 +630,25 @@ class AppState extends ChangeNotifier {
     final game = await EngineService.findGame();
     if (game == null) throw 'Mobile Legends is not installed';
 
-    final zip = await _cachedZip(fav);
-    final entries = <String>[];
+    final pack = await PackStore.prepare(
+      fav.skinSc,
+      onStatus: (status) => report(1, status),
+    );
+    report(2, 'Validating archive');
+    final entries = pack.entries.map((e) => e.$1).toList();
 
-    try {
-      var zipEntries = zip.existsSync()
-          ? await EngineService.listZipEntries(zip.path)
-          : const <(String, int)>[];
-      report(1, zipEntries.isEmpty ? 'Downloading skin' : 'Using cached skin');
-      if (zipEntries.isEmpty) {
-        await _deleteCachedZip(zip);
-        final dl = await EngineService.downloadFile(fav.skinSc, zip.path);
-        if (!dl.ok) {
-          throw 'Download failed for ${fav.skinName}'
-              '${dl.error != null ? ': ${dl.error}' : ''}';
-        }
-        if (!zip.existsSync() || zip.lengthSync() == 0) {
-          throw 'Download produced empty file for ${fav.skinName}';
-        }
-        zipEntries = await EngineService.listZipEntries(zip.path);
-      }
-
-      report(2, 'Validating archive');
-      if (zipEntries.isEmpty) {
-        throw 'Downloaded file is not a valid zip for ${fav.skinName}';
-      }
-      entries.addAll(zipEntries.map((e) => e.$1));
-      if (entries.any((path) => !isSafeAssetPath(path))) {
-        throw 'Archive contains an unsafe asset path';
-      }
-
-      report(3, 'Extracting files');
-      final uz = await EngineService.unzip(
-        zip.path,
-        game.assetsDir,
-        accessMethod: _accessMethod,
-      );
-      if (!uz.ok) {
-        throw 'Extraction failed for ${fav.skinName}'
-            '${uz.error != null ? ': ${uz.error}' : ''}';
-      }
-    } catch (e) {
-      // Native extraction owns rollback. Never turn archive names into privileged
-      // deletion requests after an extraction failure or refused validation.
-      await _deleteCachedZip(zip);
-      rethrow;
+    report(3, 'Extracting files');
+    final uz = await EngineService.unzip(
+      pack.file.path,
+      game.assetsDir,
+      accessMethod: _accessMethod,
+    );
+    if (!uz.ok) {
+      // A verified pack remains available after permission/installation
+      // failures. Native extraction owns rollback, never delete game files
+      // based on an unsuccessful installation.
+      throw 'Extraction failed for ${fav.skinName}'
+          '${uz.error != null ? ': ${uz.error}' : ''}';
     }
 
     report(4, 'Cleaning up old files');
@@ -1077,23 +1087,34 @@ class AppState extends ChangeNotifier {
     await _fetchCosmeticsOf(category);
   }
 
-  Future<void> reloadCosmetics(CosmeticCategory category) async {
-    _cosmetics.remove(category);
-    await _fetchCosmeticsOf(category);
-  }
+  Future<void> reloadCosmetics(CosmeticCategory category) =>
+      _fetchCosmeticsOf(category, refresh: true);
 
-  Future<void> _fetchCosmeticsOf(CosmeticCategory category) async {
-    if (_cosmeticLoading[category] ?? false) return;
+  Future<void> _fetchCosmeticsOf(CosmeticCategory category,
+      {bool refresh = false}) async {
+    if ((_cosmeticLoading[category] ?? false) || _disposed) return;
     _cosmeticLoading[category] = true;
     _cosmeticError[category] = null;
     _notifyStateChanged();
     try {
+      if (!_cosmetics.containsKey(category)) {
+        final saved = await LuminaApi.readCachedCosmetics(category);
+        if (_disposed) return;
+        if (saved != null) {
+          _cosmetics[category] = saved;
+          _cosmeticsFromDisk.add(category);
+          _notifyStateChanged();
+          if (!refresh) return;
+        }
+      }
       _cosmetics[category] = await _fetchFromApi(category);
+      _cosmeticsFromDisk.remove(category);
     } catch (e) {
       _cosmeticError[category] = e.toString();
+    } finally {
+      _cosmeticLoading[category] = false;
+      _notifyStateChanged();
     }
-    _cosmeticLoading[category] = false;
-    _notifyStateChanged();
   }
 
   Future<List<CosmeticItem>> _fetchFromApi(CosmeticCategory category) =>
@@ -1105,15 +1126,6 @@ class AppState extends ChangeNotifier {
         CosmeticCategory.eliminations => LuminaApi.fetchEliminations(),
         CosmeticCategory.respawns => LuminaApi.fetchRespaws(),
       };
-
-  String _sanitizeFileName(String name) =>
-      name.replaceAll(RegExp(r'[^A-Za-z0-9._\-]'), '_');
-
-  Future<void> _deleteFile(File file) async {
-    try {
-      if (file.existsSync()) await file.delete();
-    } catch (_) {}
-  }
 
   Future<void> injectCosmetic(
     CosmeticCategory category,
@@ -1139,43 +1151,16 @@ class AppState extends ChangeNotifier {
       try {
         final game = await EngineService.findGame();
         if (game == null) throw StateError('Mobile Legends is not installed');
-        final cache = await EngineService.cacheDir();
-        await cache.create(recursive: true);
-        final zip = File(
-          '${cache.path}/${category.id}_${_sanitizeFileName(item.title)}.zip',
-        );
-        if (!zip.existsSync() || zip.lengthSync() == 0) {
-          final dl = await EngineService.downloadFile(item.sc, zip.path);
-          if (!dl.ok) {
-            await _deleteFile(zip);
-            throw 'Download failed for ${item.title}'
-                '${dl.error != null ? ': ${dl.error}' : ''}';
-          }
-          if (!zip.existsSync() || zip.lengthSync() == 0) {
-            await _deleteFile(zip);
-            throw 'Download produced empty file for ${item.title}';
-          }
-          try {
-            final raf = await zip.open();
-            final sig = await raf.read(4);
-            await raf.close();
-            if (!(sig.length == 4 && sig[0] == 0x50 && sig[1] == 0x4B)) {
-              await _deleteFile(zip);
-              throw 'Downloaded file is not a valid zip for ${item.title}';
-            }
-          } catch (e) {
-            if (e.toString().contains('valid zip')) rethrow;
-            await _deleteFile(zip);
-            throw 'Invalid zip file for ${item.title}';
-          }
-        }
+        final pack = await PackStore.prepare(item.sc, onStatus: (status) {
+          _operation = _operation.copyWith(stepLabel: status);
+          _notifyStateChanged();
+        });
         final uz = await EngineService.unzip(
-          zip.path,
+          pack.file.path,
           game.assetsDir,
           accessMethod: _accessMethod,
         );
         if (!uz.ok) {
-          await _deleteFile(zip);
           throw 'Extraction failed for ${item.title}'
               '${uz.error != null ? ': ${uz.error}' : ''}';
         }

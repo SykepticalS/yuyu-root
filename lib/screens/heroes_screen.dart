@@ -287,6 +287,19 @@ class _HeroesScreenState extends State<HeroesScreen> {
                         child: LinearProgressIndicator(minHeight: 2),
                       ),
                     ),
+                  if (state.heroCatalogFromDisk && !state.loading &&
+                      state.loadError == null)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(horizontal, 0, horizontal, 14),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          'Saved catalog · refresh when connected',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
                   if (state.loadError != null && heroes.isNotEmpty)
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(

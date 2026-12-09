@@ -27,7 +27,9 @@ class OperationBanner extends StatelessWidget {
                 : context.appSuccess;
     final progress = op.running && (op.stepTotal > 0 || op.total > 1);
     final title = op.running
-        ? 'Applying your look'
+        ? (op.message.startsWith('Saving') || op.message.startsWith('Clearing')
+            ? 'Offline storage'
+            : 'Applying your look')
         : partial
             ? 'Some skins need attention'
             : failed
