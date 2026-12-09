@@ -27,7 +27,8 @@ void main() {
         if (call.method == 'findGame') {
           return {
             'packageName': 'com.mobile.legends',
-            'assetsDir': '/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets',
+            'assetsDir':
+                '/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets',
             'dataDir':
                 '/data/user/0/com.mobile.legends/files/dragon2017/assets',
           };
@@ -48,6 +49,8 @@ void main() {
       expect(requests, 0);
       expect(find.text('Request root access'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Request root access'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Request root access'));
       await tester.pump();
       expect(requests, 1);

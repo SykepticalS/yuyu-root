@@ -16,7 +16,8 @@ class EngineService {
   EngineService._();
 
   static const _channel = MethodChannel('com.sykepticals.injector/engine');
-  static const _lifecycleChannel = EventChannel('com.sykepticals.injector/lifecycle');
+  static const _lifecycleChannel =
+      EventChannel('com.sykepticals.injector/lifecycle');
 
   static Stream<String> get onResume =>
       _lifecycleChannel.receiveBroadcastStream().map((e) => e as String);
@@ -38,6 +39,23 @@ class EngineService {
     return await _channel.invokeMethod<String>('requestRootAccess') ?? 'error';
   }
 
+  /// Checks binder availability and the existing grant without starting a
+  /// service, opening a shell, or displaying a permission dialog.
+  static Future<String> shizukuState() async {
+    return await _channel.invokeMethod<String>('shizukuState') ?? 'error';
+  }
+
+  static Future<String> requestShizukuAccess() async {
+    return await _channel.invokeMethod<String>('requestShizukuAccess') ??
+        'error';
+  }
+
+  static Future<bool> openShizuku() async =>
+      await _channel.invokeMethod<bool>('openShizuku') ?? false;
+
+  static Future<String> accessState(AccessMethod method) =>
+      method == AccessMethod.root ? rootState() : shizukuState();
+
   static Future<DownloadResult> downloadFile(String url, String path) async {
     try {
       final result = await _channel.invokeMethod<bool>('downloadFile', {
@@ -58,13 +76,18 @@ class EngineService {
     }
   }
 
-  static Future<DownloadResult> unzip(String source, String target) async {
+  static Future<DownloadResult> unzip(
+    String source,
+    String target, {
+    AccessMethod accessMethod = AccessMethod.root,
+  }) async {
     try {
       // Native code owns operation completion and rollback. A Dart timeout
       // would leave native writes running while the UI starts another operation.
       final result = await _channel.invokeMethod<bool>('unzip', {
         'source': source,
         'target': target,
+        'accessMethod': accessMethod.name,
       });
       if (result == true) {
         return const DownloadResult(ok: true);
@@ -80,10 +103,14 @@ class EngineService {
     }
   }
 
-  static Future<bool> deleteFiles(List<String> paths) async {
+  static Future<bool> deleteFiles(
+    List<String> paths, {
+    AccessMethod accessMethod = AccessMethod.root,
+  }) async {
     if (paths.isEmpty) return true;
     final result = await _channel.invokeMethod<bool>('deleteFiles', {
       'paths': paths,
+      'accessMethod': accessMethod.name,
     });
     return result ?? false;
   }
@@ -101,11 +128,13 @@ class EngineService {
 
   static Future<void> clearRepairMarkers(
     String assetsDir,
-    String dataDir,
-  ) async {
+    String dataDir, {
+    AccessMethod accessMethod = AccessMethod.root,
+  }) async {
     await _channel.invokeMethod<void>('clearRepairMarkers', {
       'assetsDir': assetsDir,
       'dataDir': dataDir,
+      'accessMethod': accessMethod.name,
     });
   }
 

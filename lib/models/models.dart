@@ -1,3 +1,13 @@
+enum AccessMethod {
+  root,
+  shizuku;
+
+  String get label => this == AccessMethod.root ? 'Root' : 'Shizuku';
+
+  static AccessMethod fromPreference(String? value) =>
+      value == 'shizuku' ? AccessMethod.shizuku : AccessMethod.root;
+}
+
 class BaseStats {
   final String hp;
   final String mana;

@@ -80,14 +80,22 @@ class AppState extends ChangeNotifier {
   OperationState get operation => _operation;
 
   GameTarget? _game;
+  AccessMethod _accessMethod = AccessMethod.root;
+  bool _accessMethodSelected = false;
   String _rootState = 'unknown';
+  String _shizukuState = 'unknown';
   bool _requestingRoot = false;
+  bool _requestingShizuku = false;
+  bool _switchingAccessMethod = false;
+  bool _environmentRefreshPending = false;
+  bool _disposed = false;
   String? _environmentError;
   int _environmentGeneration = 0;
 
   StreamSubscription<String>? _resumeSub;
 
   Completer<void>? _opLock;
+  bool get _operationBusy => _operation.running || _opLock != null;
 
   List<HeroEntry> get heroes => _heroes;
   bool get loading => _loading;
@@ -98,6 +106,55 @@ class AppState extends ChangeNotifier {
   String get rootState => _rootState;
   bool get requestingRoot => _requestingRoot;
   String? get environmentError => _environmentError;
+  AccessMethod get accessMethod => _accessMethod;
+  String get accessMethodLabel => accessMethod.label;
+  String get shizukuState => _shizukuState;
+  bool get requestingShizuku => _requestingShizuku;
+  bool get requestingAccess => requestingRoot || requestingShizuku;
+  bool get switchingAccessMethod => _switchingAccessMethod;
+  String get accessState =>
+      accessMethod == AccessMethod.root ? rootState : shizukuState;
+
+  String get accessStateLabel {
+    if (switchingAccessMethod) return 'Switching access method';
+    if (requestingAccess) return 'Waiting for authorization';
+    if (accessMethod == AccessMethod.root) return rootStateLabel;
+    return switch (shizukuState) {
+      'granted' => 'Granted',
+      'denied' => 'Denied',
+      'permission_required' => 'Permission needed',
+      'not_running' => 'Shizuku stopped',
+      'unavailable' => 'Shizuku not installed',
+      'unsupported' => 'Update Shizuku',
+      'error' => 'Check failed',
+      _ => 'Not checked',
+    };
+  }
+
+  String get accessMessage {
+    if (accessMethod == AccessMethod.root) return rootAccessMessage;
+    return switch (shizukuState) {
+      'granted' => 'Shizuku is running and authorized. Access is checked again '
+          'for each operation. Keep Shizuku running while applying skins.',
+      'denied' =>
+        'Allow ${AppBrand.name} in Shizuku’s authorized applications, '
+            'then request access again.',
+      'permission_required' => 'Tap Request Shizuku access and approve the '
+          'permission dialog.',
+      'not_running' => 'Open Shizuku and start it, then return here and request '
+          'access. Wireless-debugging startup must be repeated after a reboot.',
+      'unavailable' =>
+        'Install Shizuku, start it, then return here and request '
+            'access. The Open Shizuku button opens its official download page '
+            'when the app is not installed.',
+      'unsupported' => 'Update Shizuku to version 13 or newer, start it, and '
+          'request access again.',
+      'error' => 'Shizuku could not be checked. Open Shizuku, confirm it is '
+          'running, and try again.',
+      _ => 'Start Shizuku, then tap Request Shizuku access. Root access is '
+          'not requested in this mode.',
+    };
+  }
 
   String get rootStateLabel => _requestingRoot
       ? 'Waiting for authorization'
@@ -134,27 +191,40 @@ class AppState extends ChangeNotifier {
       _injectedCosmetics.contains(_cosmeticKey(category, title));
 
   bool get isReady =>
-      _game != null && _rootState == 'granted' && !_requestingRoot;
+      _game != null &&
+      accessState == 'granted' &&
+      !requestingAccess &&
+      !switchingAccessMethod;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    if (_disposed) return;
     _loadFromPrefs(prefs);
-    notifyListeners();
+    _notifyStateChanged();
 
     _loadHeroes();
     await refreshEnv();
     cleanupCache();
 
-    _resumeSub = EngineService.onResume.listen((_) => refreshEnv());
+    if (!_disposed) {
+      _resumeSub = EngineService.onResume.listen((_) => refreshEnv());
+    }
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _environmentGeneration++;
     _resumeSub?.cancel();
     super.dispose();
   }
 
   void _loadFromPrefs(SharedPreferences prefs) {
+    if (!_accessMethodSelected) {
+      _accessMethod =
+          AccessMethod.fromPreference(prefs.getString('access_method'));
+    }
+
     _favorites = _decodeList(prefs.getString('favorites'))
         .map((e) => Favorite.fromJson(e))
         .toList();
@@ -179,51 +249,166 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  void _notifyStateChanged() {
+    if (_disposed) return;
+    notifyListeners();
+    if (_environmentRefreshPending &&
+        !requestingAccess &&
+        !switchingAccessMethod &&
+        !_operationBusy) {
+      _environmentRefreshPending = false;
+      unawaited(refreshEnv());
+    }
+  }
+
+  void _setAccessState(AccessMethod method, String value) {
+    if (method == AccessMethod.root) {
+      _rootState = value;
+    } else {
+      _shizukuState = value;
+    }
+  }
+
+  Future<(GameTarget?, String)> _environmentSnapshot(
+      AccessMethod method) async {
+    final game = await EngineService.findGame();
+    final state = await EngineService.accessState(method);
+    return (game, state);
+  }
+
   Future<void> refreshEnv() async {
-    // A root manager dialog can resume this Activity while native code is
-    // still checking su. Its transient status is not a completed access check.
-    if (_requestingRoot || _operation.running) return;
+    if (_disposed) return;
+    // Dialog/activity callbacks must not replace an in-flight authorization
+    // result or change the target during a transaction. Refresh once idle.
+    if (requestingAccess || switchingAccessMethod || _operationBusy) {
+      _environmentRefreshPending = true;
+      return;
+    }
+    _environmentRefreshPending = false;
     final generation = ++_environmentGeneration;
+    final method = _accessMethod;
     try {
-      final game = await EngineService.findGame();
-      // Cached status only: startup and resume never request root themselves.
-      final rootState = await EngineService.rootState();
+      final snapshot = await _environmentSnapshot(method);
       if (generation != _environmentGeneration ||
-          _requestingRoot ||
-          _operation.running) {
+          _disposed ||
+          requestingAccess ||
+          switchingAccessMethod ||
+          _operationBusy) {
         return;
       }
-      _game = game;
-      _rootState = rootState;
+      _game = snapshot.$1;
+      _setAccessState(method, snapshot.$2);
       _environmentError = null;
     } catch (e) {
       if (generation != _environmentGeneration ||
-          _requestingRoot ||
-          _operation.running) {
+          _disposed ||
+          requestingAccess ||
+          switchingAccessMethod ||
+          _operationBusy) {
         return;
       }
-      _rootState = 'error';
+      _setAccessState(method, 'error');
       _environmentError = _msg(e);
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
-  Future<void> requestRootAccess() async {
-    if (_requestingRoot || _operation.running) return;
-    _environmentGeneration++;
-    _requestingRoot = true;
+  Future<void> setAccessMethod(AccessMethod method) async {
+    if (_disposed ||
+        requestingAccess ||
+        switchingAccessMethod ||
+        _operationBusy ||
+        method == _accessMethod) {
+      return;
+    }
+    final generation = ++_environmentGeneration;
+    _switchingAccessMethod = true;
     _environmentError = null;
-    notifyListeners();
+    _notifyStateChanged();
+    var saved = false;
     try {
-      _rootState = await EngineService.requestRootAccess();
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString('access_method', method.name)) {
+        throw StateError('The access method could not be saved. Try again.');
+      }
+      saved = true;
+      _accessMethod = method;
+      _accessMethodSelected = true;
+      final snapshot = await _environmentSnapshot(method);
+      if (generation == _environmentGeneration && !_disposed) {
+        _game = snapshot.$1;
+        _setAccessState(method, snapshot.$2);
+      }
+    } catch (e) {
+      if (saved) _setAccessState(method, 'error');
+      _environmentError = _msg(e);
+    } finally {
+      _switchingAccessMethod = false;
+      _environmentGeneration++;
+      _notifyStateChanged();
+    }
+  }
+
+  Future<void> requestAccess() => accessMethod == AccessMethod.root
+      ? requestRootAccess()
+      : requestShizukuAccess();
+
+  Future<void> requestRootAccess() => _requestAccess(AccessMethod.root);
+
+  Future<void> requestShizukuAccess() => _requestAccess(AccessMethod.shizuku);
+
+  Future<void> _requestAccess(AccessMethod method) async {
+    if (_disposed ||
+        method != _accessMethod ||
+        requestingAccess ||
+        switchingAccessMethod ||
+        _operationBusy) {
+      return;
+    }
+    _environmentGeneration++;
+    if (method == AccessMethod.root) {
+      _requestingRoot = true;
+    } else {
+      _requestingShizuku = true;
+    }
+    _environmentError = null;
+    _notifyStateChanged();
+    try {
+      final state = method == AccessMethod.root
+          ? await EngineService.requestRootAccess()
+          : await EngineService.requestShizukuAccess();
+      _setAccessState(method, state);
       _game = await EngineService.findGame();
     } catch (e) {
-      _rootState = 'error';
+      _setAccessState(method, 'error');
       _environmentError = _msg(e);
     } finally {
       _environmentGeneration++;
       _requestingRoot = false;
-      notifyListeners();
+      _requestingShizuku = false;
+      _notifyStateChanged();
+    }
+  }
+
+  Future<bool> openShizuku() async {
+    if (_disposed ||
+        requestingAccess ||
+        switchingAccessMethod ||
+        _operationBusy) {
+      return false;
+    }
+    try {
+      final opened = await EngineService.openShizuku();
+      if (!opened) {
+        _environmentError = 'Shizuku could not be opened. Install or open it '
+            'from your launcher, then return here.';
+        _notifyStateChanged();
+      }
+      return opened;
+    } catch (e) {
+      _environmentError = _msg(e);
+      _notifyStateChanged();
+      return false;
     }
   }
 
@@ -232,40 +417,45 @@ class AppState extends ChangeNotifier {
     _operation = OperationState(
       message: _game == null
           ? 'Failed: Mobile Legends is not installed or could not be detected.'
-          : 'Failed: grant root access in Setup & Restore before continuing.',
+          : 'Failed: grant ${accessMethod == AccessMethod.root ? 'root' : 'Shizuku'} '
+              'access in Setup before continuing.',
     );
-    notifyListeners();
+    _notifyStateChanged();
     return false;
   }
 
-  Future<void> _refreshRootAfterFailure() async {
+  Future<void> _refreshAccessAfterFailure() async {
     final generation = ++_environmentGeneration;
     try {
-      final rootState = await EngineService.rootState();
-      if (generation == _environmentGeneration) _rootState = rootState;
+      final state = await EngineService.accessState(_accessMethod);
+      if (generation == _environmentGeneration) {
+        _setAccessState(_accessMethod, state);
+      }
     } catch (_) {
-      if (generation == _environmentGeneration) _rootState = 'error';
+      if (generation == _environmentGeneration) {
+        _setAccessState(_accessMethod, 'error');
+      }
     }
   }
 
   void dismissOperation() {
-    if (!_operation.running) {
+    if (!_operationBusy) {
       _operation = const OperationState();
-      notifyListeners();
+      _notifyStateChanged();
     }
   }
 
   Future<void> _loadHeroes() async {
     _loading = true;
     _loadError = null;
-    notifyListeners();
+    _notifyStateChanged();
     try {
       _heroes = await LuminaApi.fetchHeroes();
     } catch (e) {
       _loadError = e.toString();
     }
     _loading = false;
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> reloadHeroes() => _loadHeroes();
@@ -290,13 +480,13 @@ class AppState extends ChangeNotifier {
         skinSc: sc,
       ),
     );
-    notifyListeners();
+    _notifyStateChanged();
     await _saveFavorites();
   }
 
   Future<void> removeFavorite(int heroId, String skinName) async {
     _favorites.removeWhere((f) => f.heroId == heroId && f.skinName == skinName);
-    notifyListeners();
+    _notifyStateChanged();
     await _saveFavorites();
   }
 
@@ -396,7 +586,7 @@ class AppState extends ChangeNotifier {
         stepLabel: label,
         activeKey: key,
       );
-      notifyListeners();
+      _notifyStateChanged();
     }
 
     report(0, 'Preparing');
@@ -435,13 +625,17 @@ class AppState extends ChangeNotifier {
       }
 
       report(3, 'Extracting files');
-      final uz = await EngineService.unzip(zip.path, game.assetsDir);
+      final uz = await EngineService.unzip(
+        zip.path,
+        game.assetsDir,
+        accessMethod: _accessMethod,
+      );
       if (!uz.ok) {
         throw 'Extraction failed for ${fav.skinName}'
             '${uz.error != null ? ': ${uz.error}' : ''}';
       }
     } catch (e) {
-      // Native extraction owns rollback. Never turn archive names into root
+      // Native extraction owns rollback. Never turn archive names into privileged
       // deletion requests after an extraction failure or refused validation.
       await _deleteCachedZip(zip);
       rethrow;
@@ -463,7 +657,7 @@ class AppState extends ChangeNotifier {
       }.toList();
       warning = 'Old-file cleanup failed: ${_msg(e)}. The new skin files were '
           'kept; re-inject after fixing access to retry cleanup.';
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
     }
     await _recordInjected(
       InjectedSkin(
@@ -510,7 +704,7 @@ class AppState extends ChangeNotifier {
     }
     final list = relativePaths.map((p) => '${game.assetsDir}/$p').toList();
     if (list.isEmpty) return;
-    if (!await EngineService.deleteFiles(list)) {
+    if (!await EngineService.deleteFiles(list, accessMethod: _accessMethod)) {
       throw StateError('Native cleanup did not complete');
     }
   }
@@ -533,14 +727,14 @@ class AppState extends ChangeNotifier {
     String image,
     String sc,
   ) async {
-    if (_operation.running || !_checkReady()) return;
+    if (_operationBusy || !_checkReady()) return;
     _operation = OperationState(
       running: true,
       message: 'Injecting $skinName...',
       total: 1,
       stepTotal: _injectStepCount,
     );
-    notifyListeners();
+    _notifyStateChanged();
     try {
       await _acquireOpLock();
       try {
@@ -562,13 +756,13 @@ class AppState extends ChangeNotifier {
         _releaseOpLock();
       }
     } catch (e) {
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
       _operation = OperationState(
         running: false,
         message: 'Failed: ${_msg(e)}',
       );
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> injectSkinToSkin(
@@ -577,7 +771,7 @@ class AppState extends ChangeNotifier {
     String toSkin,
     String sc,
   ) async {
-    if (_operation.running || !_checkReady()) return;
+    if (_operationBusy || !_checkReady()) return;
     final label = '$fromSkin → $toSkin';
     _operation = OperationState(
       running: true,
@@ -585,7 +779,7 @@ class AppState extends ChangeNotifier {
       total: 1,
       stepTotal: _injectStepCount,
     );
-    notifyListeners();
+    _notifyStateChanged();
     try {
       await _acquireOpLock();
       try {
@@ -607,24 +801,24 @@ class AppState extends ChangeNotifier {
         _releaseOpLock();
       }
     } catch (e) {
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
       _operation = OperationState(
         running: false,
         message: 'Failed: ${_msg(e)}',
       );
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> injectSkinFromFavorite(Favorite fav) async {
-    if (_operation.running || !_checkReady()) return;
+    if (_operationBusy || !_checkReady()) return;
     _operation = OperationState(
       running: true,
       message: 'Injecting ${fav.skinName}...',
       total: 1,
       stepTotal: _injectStepCount,
     );
-    notifyListeners();
+    _notifyStateChanged();
     try {
       await _acquireOpLock();
       try {
@@ -636,17 +830,17 @@ class AppState extends ChangeNotifier {
         _releaseOpLock();
       }
     } catch (e) {
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
       _operation = OperationState(
         running: false,
         message: 'Failed: ${_msg(e)}',
       );
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> injectAllFavorites() async {
-    if (_operation.running || _favorites.isEmpty || !_checkReady()) return;
+    if (_operationBusy || _favorites.isEmpty || !_checkReady()) return;
     final all = List<Favorite>.from(_favorites);
     final pending =
         all.where((f) => !isActiveSkin(f.heroId, f.skinName)).toList();
@@ -662,7 +856,7 @@ class AppState extends ChangeNotifier {
         stepTotal: _injectStepCount,
         stepLabel: 'Done',
       );
-      notifyListeners();
+      _notifyStateChanged();
       return;
     }
 
@@ -672,7 +866,7 @@ class AppState extends ChangeNotifier {
       total: pending.length,
       stepTotal: _injectStepCount,
     );
-    notifyListeners();
+    _notifyStateChanged();
 
     await _acquireOpLock();
     try {
@@ -683,7 +877,7 @@ class AppState extends ChangeNotifier {
           failures.addAll(
             pending.skip(i).map(
                   (fav) =>
-                      '${fav.skinName}: root access is no longer available',
+                      '${fav.skinName}: $accessMethodLabel access is no longer available',
                 ),
           );
           break;
@@ -697,7 +891,7 @@ class AppState extends ChangeNotifier {
           );
           if (warning != null) warnings.add('${fav.skinName}: $warning');
         } catch (e) {
-          await _refreshRootAfterFailure();
+          await _refreshAccessAfterFailure();
           failures.add('${fav.skinName}: ${_msg(e)}');
         }
       }
@@ -722,41 +916,39 @@ class AppState extends ChangeNotifier {
     } finally {
       _releaseOpLock();
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> advancedRestore() async {
-    if (_operation.running || !_checkReady()) return;
+    if (_operationBusy || !_checkReady()) return;
     final targets = _restoreTargets();
     if (targets.isEmpty) {
       _operation = const OperationState(
         running: false,
         message: 'No injected skins to restore',
       );
-      notifyListeners();
+      _notifyStateChanged();
       return;
     }
-    final game = await EngineService.findGame();
-    if (game == null) {
-      _operation = const OperationState(
-        running: false,
-        message: 'Failed: Mobile Legends is not installed',
-      );
-      notifyListeners();
-      return;
-    }
-
     _operation = OperationState(
       running: true,
-      message: 'Advanced restore running...',
+      message: accessMethod == AccessMethod.shizuku
+          ? 'External repair and reapply running...'
+          : 'Advanced restore running...',
       total: targets.length,
       stepTotal: _injectStepCount,
     );
-    notifyListeners();
+    _notifyStateChanged();
 
     await _acquireOpLock();
     try {
-      await EngineService.clearRepairMarkers(game.assetsDir, game.dataDir);
+      final game = await EngineService.findGame();
+      if (game == null) throw StateError('Mobile Legends is not installed');
+      await EngineService.clearRepairMarkers(
+        game.assetsDir,
+        game.dataDir,
+        accessMethod: _accessMethod,
+      );
       final failures = <String>[];
       final warnings = <String>[];
       for (var i = 0; i < targets.length; i++) {
@@ -764,7 +956,7 @@ class AppState extends ChangeNotifier {
           failures.addAll(
             targets.skip(i).map(
                   (fav) =>
-                      '${fav.skinName}: root access is no longer available',
+                      '${fav.skinName}: $accessMethodLabel access is no longer available',
                 ),
           );
           break;
@@ -777,14 +969,15 @@ class AppState extends ChangeNotifier {
           );
           if (warning != null) warnings.add('${targets[i].skinName}: $warning');
         } catch (e) {
-          await _refreshRootAfterFailure();
+          await _refreshAccessAfterFailure();
           failures.add('${targets[i].skinName}: ${_msg(e)}');
         }
       }
       final details = [...failures, ...warnings.map((w) => 'Warning: $w')];
       _operation = OperationState(
         running: false,
-        message: 'Advanced restore completed: '
+        message:
+            '${accessMethod == AccessMethod.shizuku ? 'External repair and reapply' : 'Advanced restore'} completed: '
             '${targets.length - failures.length} ok, ${failures.length} failed'
             '${details.isEmpty ? '' : '\n${details.take(8).join('\n')}'}'
             '${details.length > 8 ? '\n...and ${details.length - 8} more' : ''}',
@@ -795,12 +988,12 @@ class AppState extends ChangeNotifier {
         stepLabel: 'Done',
       );
     } catch (e) {
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
       _operation = OperationState(message: 'Failed: ${_msg(e)}');
     } finally {
       _releaseOpLock();
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   List<Favorite> _restoreTargets() {
@@ -833,7 +1026,7 @@ class AppState extends ChangeNotifier {
   Future<void> _recordInjected(InjectedSkin injected) async {
     _manifest = _manifest.where((m) => m.heroId != injected.heroId).toList() +
         [injected];
-    notifyListeners();
+    _notifyStateChanged();
     await _saveManifest();
   }
 
@@ -863,7 +1056,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> clearHistory() async {
     _history = [];
-    notifyListeners();
+    _notifyStateChanged();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('history');
   }
@@ -893,14 +1086,14 @@ class AppState extends ChangeNotifier {
     if (_cosmeticLoading[category] ?? false) return;
     _cosmeticLoading[category] = true;
     _cosmeticError[category] = null;
-    notifyListeners();
+    _notifyStateChanged();
     try {
       _cosmetics[category] = await _fetchFromApi(category);
     } catch (e) {
       _cosmeticError[category] = e.toString();
     }
     _cosmeticLoading[category] = false;
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<List<CosmeticItem>> _fetchFromApi(CosmeticCategory category) =>
@@ -926,34 +1119,26 @@ class AppState extends ChangeNotifier {
     CosmeticCategory category,
     CosmeticItem item,
   ) async {
-    if (_operation.running || !_checkReady()) return;
+    if (_operationBusy || !_checkReady()) return;
     if (item.sc.isEmpty) {
       _operation = OperationState(
         running: false,
         message: 'Failed: no download URL for ${item.title}',
       );
-      notifyListeners();
+      _notifyStateChanged();
       return;
     }
-    final game = await EngineService.findGame();
-    if (game == null) {
-      _operation = OperationState(
-        running: false,
-        message: 'Failed: Mobile Legends is not installed',
-      );
-      notifyListeners();
-      return;
-    }
-
     _operation = OperationState(
       running: true,
       message: 'Injecting ${item.title}...',
       total: 1,
     );
-    notifyListeners();
+    _notifyStateChanged();
     try {
       await _acquireOpLock();
       try {
+        final game = await EngineService.findGame();
+        if (game == null) throw StateError('Mobile Legends is not installed');
         final cache = await EngineService.cacheDir();
         await cache.create(recursive: true);
         final zip = File(
@@ -984,7 +1169,11 @@ class AppState extends ChangeNotifier {
             throw 'Invalid zip file for ${item.title}';
           }
         }
-        final uz = await EngineService.unzip(zip.path, game.assetsDir);
+        final uz = await EngineService.unzip(
+          zip.path,
+          game.assetsDir,
+          accessMethod: _accessMethod,
+        );
         if (!uz.ok) {
           await _deleteFile(zip);
           throw 'Extraction failed for ${item.title}'
@@ -1005,37 +1194,54 @@ class AppState extends ChangeNotifier {
         _releaseOpLock();
       }
     } catch (e) {
-      await _refreshRootAfterFailure();
+      await _refreshAccessAfterFailure();
       _operation = OperationState(
         running: false,
         message: 'Failed: ${_msg(e)}',
       );
     }
-    notifyListeners();
+    _notifyStateChanged();
   }
 
   Future<void> restoreCosmetic(
     CosmeticCategory category,
     CosmeticItem item,
   ) async {
-    if (_operation.running) return;
+    if (_operationBusy || requestingAccess || switchingAccessMethod) return;
     final key = _cosmeticKey(category, item.title);
     if (!_injectedCosmetics.contains(key)) return;
-    _injectedCosmetics = {..._injectedCosmetics}..remove(key);
-    await _saveInjectedCosmetics();
-    _operation = OperationState(
-      running: false,
-      message: 'Removed injected mark: ${item.title}',
+    // Reserve the same operation slot before the asynchronous preferences write.
+    // A late local-status receipt must never clear a native operation's busy flag.
+    _operation = const OperationState(
+      running: true,
+      message: 'Removing injection mark...',
     );
-    notifyListeners();
+    _notifyStateChanged();
+    await _acquireOpLock();
+    final previous = _injectedCosmetics;
+    try {
+      _injectedCosmetics = {...previous}..remove(key);
+      await _saveInjectedCosmetics();
+      _operation = OperationState(
+        message: 'Removed injected mark: ${item.title}',
+      );
+    } catch (e) {
+      _injectedCosmetics = previous;
+      _operation = OperationState(message: 'Failed: ${_msg(e)}');
+    } finally {
+      _releaseOpLock();
+    }
+    _notifyStateChanged();
   }
 
   Future<void> _saveInjectedCosmetics() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    if (!await prefs.setString(
       'injected_cosmetics',
       jsonEncode(_injectedCosmetics.map((k) => {'key': k}).toList()),
-    );
+    )) {
+      throw StateError('Cosmetic status could not be saved. Try again.');
+    }
   }
 
   String _msg(Object e) => e.toString().replaceFirst('Exception: ', '');

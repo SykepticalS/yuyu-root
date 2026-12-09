@@ -1,6 +1,7 @@
 package com.sykepticals.injector
 
 import com.sykepticals.injector.engine.GameTarget
+import com.sykepticals.injector.engine.AccessMethod
 import com.sykepticals.injector.engine.InjectorEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
             }
         })
         InjectorEngine.init(applicationContext)
+        InjectorEngine.setAccessChangedListener { resumeEventSink?.success("accessChanged") }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -56,6 +58,16 @@ class MainActivity : FlutterActivity() {
                         .onFailure { result.error("ROOT", it.message, null) }
                 }
 
+                "shizukuState" -> result.success(InjectorEngine.shizukuState())
+
+                "requestShizukuAccess" -> scope.launch {
+                    runCatching { InjectorEngine.requestShizukuAccess() }
+                        .onSuccess { result.success(it) }
+                        .onFailure { result.error("SHIZUKU", it.message, null) }
+                }
+
+                "openShizuku" -> result.success(InjectorEngine.openShizuku())
+
                 "downloadFile" -> scope.launch {
                     val url = call.argument<String>("url") ?: ""
                     val path = call.argument<String>("path") ?: ""
@@ -75,18 +87,18 @@ class MainActivity : FlutterActivity() {
                         result.error("ARGS", "source and target are required", null)
                         return@launch
                     }
-                    runCatching { InjectorEngine.unzip(File(source), File(target)) }
+                    runCatching {
+                        InjectorEngine.unzip(File(source), File(target), AccessMethod.fromChannel(call.argument<Any>("accessMethod")))
+                    }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("UNZIP", it.message, null) }
                 }
 
                 "deleteFiles" -> scope.launch {
                     val paths = call.argument<List<String>>("paths") ?: emptyList()
-                    if (paths.isEmpty()) {
-                        result.success(true)
-                        return@launch
+                    runCatching {
+                        InjectorEngine.deleteFiles(paths.map(::File), AccessMethod.fromChannel(call.argument<Any>("accessMethod")))
                     }
-                    runCatching { InjectorEngine.deleteFiles(paths.map(::File)) }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("DELETE", it.message, null) }
                 }
@@ -113,7 +125,9 @@ class MainActivity : FlutterActivity() {
                         return@launch
                     }
                     runCatching {
-                        InjectorEngine.clearRepairMarkers(File(assetsDir), File(dataDir))
+                        InjectorEngine.clearRepairMarkers(
+                            File(assetsDir), File(dataDir), AccessMethod.fromChannel(call.argument<Any>("accessMethod"))
+                        )
                     }
                         .onSuccess { result.success(true) }
                         .onFailure { result.error("MARKERS", it.message, null) }
@@ -126,12 +140,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        InjectorEngine.refreshAccessState()
         // Tell Flutter the app is in foreground so it can refresh cached permission state and the installed game.
         resumeEventSink?.success("resume")
     }
 
     override fun onDestroy() {
         resumeEventSink = null
+        InjectorEngine.setAccessChangedListener(null)
         scope.cancel()
         super.onDestroy()
     }

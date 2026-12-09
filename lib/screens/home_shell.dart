@@ -111,7 +111,7 @@ class _HomeShellState extends State<HomeShell>
                             color: colors.primary, size: 18),
                         const SizedBox(width: 10),
                         Expanded(
-                            child: Text('Connect root to start applying skins',
+                            child: Text('Set up access to start applying skins',
                                 style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
@@ -163,7 +163,7 @@ class _HomeShellState extends State<HomeShell>
                     child: const Icon(Icons.tune_rounded)),
                 selectedIcon: const Icon(Icons.tune_rounded),
                 label: 'Setup',
-                tooltip: 'Root access and restore',
+                tooltip: 'Root, Shizuku, and restore',
               ),
               const NavigationDestination(
                   icon: Icon(Icons.settings_outlined),

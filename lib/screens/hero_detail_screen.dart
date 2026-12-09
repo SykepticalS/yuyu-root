@@ -215,7 +215,7 @@ class _HeroDetailScreenState extends State<HeroDetailScreen> {
                         _DetailNotice(
                           icon: Icons.lock_outline_rounded,
                           message:
-                              'Finish root setup in the Setup tab to enable injection. You can still browse and save skins.',
+                              'Choose Root or Shizuku in the Setup tab and grant access to enable injection. You can still browse and save skins.',
                           color: colors.onSurfaceVariant,
                         ),
                         const SizedBox(height: 16),

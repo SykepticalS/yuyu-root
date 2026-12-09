@@ -135,8 +135,8 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           body: |
             Sykepticals Injector by Sykepticals.
-            Root-only arm64 APK. Requires a rooted Android device and explicit superuser authorization.
-            Shizuku is not used. Automated tests do not establish compatibility with a particular phone or game update.
+            Arm64 APK with selectable Root and Shizuku access. Authorize the selected method explicitly in Setup.
+            Shizuku repair clears external markers only. Automated tests do not establish compatibility with a particular phone or game update.
             Install an update using the same signing key to retain existing data.
           files: |
             build/app/outputs/flutter-apk/Sykepticals-Injector-${{ steps.version.outputs.version_clean }}-arm64.apk

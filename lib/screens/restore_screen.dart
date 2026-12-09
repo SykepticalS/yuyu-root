@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../brand/app_brand.dart';
+import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/utility_widgets.dart';
@@ -12,13 +13,16 @@ class RestoreScreen extends StatelessWidget {
   Future<void> _confirmAdvancedRestore(BuildContext context) async {
     final state = context.read<AppState>();
     final count = state.restoreTargetCount;
+    final shizuku = state.accessMethod == AccessMethod.shizuku;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Advanced restore?'),
+        title: Text(shizuku ? 'External restore?' : 'Advanced restore?'),
         content: Text(
-          'Clears repair markers and re-injects the $count currently injected skin(s). '
+          '${shizuku ? 'Clears the external repair marker' : 'Clears external and private repair markers'} '
+          'and re-injects the $count currently injected skin(s). '
+          '${shizuku ? 'Private game repair markers require Root and are kept when using Shizuku. ' : ''}'
           'Cached archives are reused when valid, otherwise they are downloaded again. '
           'The game must be closed while this runs. Continue?',
         ),
@@ -42,6 +46,7 @@ class RestoreScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final running = state.operation.running;
     final count = state.restoreTargetCount;
+    final shizuku = state.accessMethod == AccessMethod.shizuku;
 
     return Scaffold(
       body: SafeArea(
@@ -57,9 +62,11 @@ class RestoreScreen extends StatelessWidget {
               trailing: UtilityIconBadge(icon: Icons.tune_rounded),
             ),
             const SizedBox(height: 24),
+            _AccessMethodCard(state: state),
+            const SizedBox(height: 18),
             _EnvironmentCard(state: state),
             const SizedBox(height: 18),
-            _RootGuideCard(state: state),
+            _AccessGuideCard(state: state),
             const SizedBox(height: 28),
             const UtilitySectionHeading(title: 'Restore your setup'),
             const SizedBox(height: 14),
@@ -76,14 +83,24 @@ class RestoreScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Reapply your active skins after the game repairs or replaces them. '
-                    'This clears repair markers, then re-injects the skins currently marked as active.',
+                    shizuku
+                        ? 'Clear the external repair marker, then reapply your active skins after the game repairs or replaces them.'
+                        : 'Reapply your active skins after the game repairs or replaces them. '
+                            'This clears external and private repair markers, then re-injects the skins currently marked as active.',
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.6,
                       color: context.appOnSurfaceVariant,
                     ),
                   ),
+                  if (shizuku) ...[
+                    const SizedBox(height: 14),
+                    const UtilityNotice(
+                      icon: Icons.info_outline_rounded,
+                      message:
+                          'Private game repair markers require Root. Shizuku restores external files only.',
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
@@ -101,7 +118,7 @@ class RestoreScreen extends StatelessWidget {
                       running
                           ? 'Available when the current operation finishes.'
                           : !state.isReady
-                              ? 'Complete root setup to enable restore.'
+                              ? 'Complete access setup to enable restore.'
                               : 'Apply a skin to make it available for restore.',
                       style: TextStyle(
                         fontSize: 11,
@@ -126,15 +143,190 @@ class RestoreScreen extends StatelessWidget {
   }
 }
 
+class _AccessMethodCard extends StatelessWidget {
+  final AppState state;
+
+  const _AccessMethodCard({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = state.operation.running ||
+        state.requestingAccess ||
+        state.switchingAccessMethod;
+    return UtilityCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const UtilitySectionHeading(title: 'Access method'),
+          const SizedBox(height: 14),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final stacked = constraints.maxWidth < 260 ||
+                  MediaQuery.textScalerOf(context).scale(12) > 18;
+              final options = [
+                for (final method in AccessMethod.values)
+                  _AccessMethodOption(
+                    method: method,
+                    selected: state.accessMethod == method,
+                    enabled: !busy,
+                    onSelected: () => state.setAccessMethod(method),
+                  ),
+              ];
+              if (stacked) {
+                return Column(
+                  children: [
+                    options[0],
+                    const SizedBox(height: 10),
+                    options[1],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: options[0]),
+                  const SizedBox(width: 10),
+                  Expanded(child: options[1]),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Text(
+            state.switchingAccessMethod
+                ? 'Updating your selected access method...'
+                : state.operation.running
+                    ? 'You can switch methods when the current operation finishes.'
+                    : state.requestingAccess
+                        ? 'Wait for this access check to finish before switching methods.'
+                        : 'Your choice is saved. Grant access below when you’re ready.',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.5,
+              color: context.appOnSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccessMethodOption extends StatelessWidget {
+  final AccessMethod method;
+  final bool selected;
+  final bool enabled;
+  final VoidCallback onSelected;
+
+  const _AccessMethodOption({
+    required this.method,
+    required this.selected,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final root = method == AccessMethod.root;
+    final color = selected ? context.appPrimary : context.appOnSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      label: '${root ? 'Root' : 'Shizuku'} access method',
+      child: Material(
+        color: selected
+            ? context.appPrimary.withValues(alpha: .1)
+            : context.appSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: selected
+                ? context.appPrimary.withValues(alpha: .6)
+                : context.appCardBorder,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('access-method-${method.name}'),
+          onTap: enabled && !selected ? onSelected : null,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      root ? Icons.shield_outlined : Icons.hub_outlined,
+                      size: 19,
+                      color: color,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        root ? 'Root' : 'Shizuku',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: selected
+                              ? context.appOnSurface
+                              : context.appOnSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (selected) ...[
+                      const SizedBox(width: 4),
+                      Icon(Icons.check_circle_rounded, size: 15, color: color),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  root ? 'Root manager' : 'No root required',
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.4,
+                    color: context.appOnSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EnvironmentCard extends StatelessWidget {
   final AppState state;
 
   const _EnvironmentCard({required this.state});
 
+  Future<void> _openShizuku(BuildContext context) async {
+    final opened = await state.openShizuku();
+    if (!context.mounted || opened) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Could not open Shizuku. Install or open the Shizuku app, then return to Setup.',
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final game = state.game;
-    final rootGranted = state.rootState == 'granted' && !state.requestingRoot;
+    final shizuku = state.accessMethod == AccessMethod.shizuku;
+    final busy = state.requestingAccess ||
+        state.switchingAccessMethod ||
+        state.operation.running;
+    final granted = state.accessState == 'granted' &&
+        !state.requestingAccess &&
+        !state.switchingAccessMethod;
+    final accessLabel = shizuku ? 'Shizuku access' : 'root access';
 
     return UtilityCard(
       borderColor:
@@ -155,11 +347,13 @@ class _EnvironmentCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      state.isReady
-                          ? 'Ready to inject'
-                          : state.requestingRoot
+                      state.switchingAccessMethod
+                          ? 'Switching access method'
+                          : state.requestingAccess
                               ? 'Awaiting permission'
-                              : 'Let’s get connected',
+                              : state.isReady
+                                  ? 'Ready to inject'
+                                  : 'Let’s get connected',
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
@@ -168,7 +362,7 @@ class _EnvironmentCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Your device connection',
+                      '${state.accessMethodLabel} connection',
                       style: TextStyle(
                         fontSize: 11,
                         color: context.appOnSurfaceVariant,
@@ -191,16 +385,18 @@ class _EnvironmentCard extends StatelessWidget {
             child: Divider(height: 1, color: context.appCardBorder),
           ),
           _EnvironmentRow(
-            icon: Icons.key_outlined,
-            title: 'Root access',
-            detail: state.rootStateLabel,
-            ok: rootGranted,
+            icon: shizuku ? Icons.hub_outlined : Icons.key_outlined,
+            title: '${state.accessMethodLabel} access',
+            detail: state.accessStateLabel,
+            ok: granted,
           ),
           const SizedBox(height: 20),
           Text(
-            state.requestingRoot
-                ? 'Approve the request in your root manager. This screen updates when the check finishes.'
-                : state.rootAccessMessage,
+            state.requestingAccess
+                ? shizuku
+                    ? 'Approve this app in the Shizuku permission dialog. This screen updates when the check finishes.'
+                    : 'Approve the request in your root manager. This screen updates when the check finishes.'
+                : state.accessMessage,
             style: TextStyle(
               color: context.appOnSurfaceVariant,
               fontSize: 12,
@@ -217,29 +413,37 @@ class _EnvironmentCard extends StatelessWidget {
           ],
           const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: state.requestingRoot || state.operation.running
-                ? null
-                : () => context.read<AppState>().requestRootAccess(),
+            onPressed: busy ? null : () => state.requestAccess(),
             icon: Icon(
-              state.requestingRoot
+              state.requestingAccess || state.switchingAccessMethod
                   ? Icons.hourglass_top_rounded
-                  : Icons.shield_outlined,
+                  : shizuku
+                      ? Icons.hub_outlined
+                      : Icons.shield_outlined,
               size: 19,
             ),
             label: Text(
-              state.requestingRoot
-                  ? 'Checking root access...'
-                  : state.rootState == 'granted'
-                      ? 'Recheck root access'
-                      : 'Request root access',
+              state.switchingAccessMethod
+                  ? 'Switching access method...'
+                  : state.requestingAccess
+                      ? 'Checking $accessLabel...'
+                      : state.accessState == 'granted'
+                          ? 'Recheck $accessLabel'
+                          : 'Request $accessLabel',
             ),
           ),
+          if (shizuku && !granted) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: busy ? null : () => _openShizuku(context),
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: const Text('Open Shizuku'),
+            ),
+          ],
           if (game == null) ...[
             const SizedBox(height: 8),
             TextButton.icon(
-              onPressed: state.operation.running || state.requestingRoot
-                  ? null
-                  : () => context.read<AppState>().refreshEnv(),
+              onPressed: busy ? null : () => state.refreshEnv(),
               icon: const Icon(Icons.refresh_rounded, size: 18),
               label: const Text('Check for game again'),
             ),
@@ -301,20 +505,21 @@ class _EnvironmentRow extends StatelessWidget {
       );
 }
 
-class _RootGuideCard extends StatelessWidget {
+class _AccessGuideCard extends StatelessWidget {
   final AppState state;
 
-  const _RootGuideCard({required this.state});
+  const _AccessGuideCard({required this.state});
 
   @override
   Widget build(BuildContext context) {
+    final shizuku = state.accessMethod == AccessMethod.shizuku;
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 180);
     return UtilityCard(
       padding: EdgeInsets.zero,
       child: ExpansionTile(
-        key: const PageStorageKey('root-setup-guide'),
+        key: PageStorageKey('${state.accessMethod.name}-setup-guide'),
         shape: const Border(),
         collapsedShape: const Border(),
         tilePadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 7),
@@ -327,12 +532,12 @@ class _RootGuideCard extends StatelessWidget {
           color: context.appPrimary,
           size: 23,
         ),
-        title: const Text(
-          'Root setup guide',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+        title: Text(
+          '${state.accessMethodLabel} setup guide',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
         ),
         subtitle: Text(
-          state.rootState == 'granted'
+          state.accessState == 'granted'
               ? 'Connected. Here if you need a refresher.'
               : 'A few steps to get you started',
           style: TextStyle(fontSize: 11, color: context.appOnSurfaceVariant),
@@ -345,7 +550,9 @@ class _RootGuideCard extends StatelessWidget {
               children: [
                 Divider(height: 20, color: context.appCardBorder),
                 Text(
-                  'An already rooted device is required. Root is used while checking access or changing game files.',
+                  shizuku
+                      ? 'Shizuku must be installed and its service running. Approve this app in Shizuku to use your selected access method.'
+                      : 'An already rooted device is required. Root is used while checking access or changing game files.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,
@@ -353,20 +560,23 @@ class _RootGuideCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 14),
-                const _GuideStep(
+                _GuideStep(
                   number: '1',
-                  text:
-                      'Check that your root manager works and allows apps to request root.',
+                  text: shizuku
+                      ? 'Open Shizuku and follow its setup guide to start the service.'
+                      : 'Check that your root manager works and allows apps to request root.',
                 ),
-                const _GuideStep(
+                _GuideStep(
                   number: '2',
-                  text:
-                      'Tap “Request root access” and approve ${AppBrand.name}.',
+                  text: shizuku
+                      ? 'Return here, tap “Request Shizuku access” and approve ${AppBrand.name}.'
+                      : 'Tap “Request root access” and approve ${AppBrand.name}.',
                 ),
-                const _GuideStep(
+                _GuideStep(
                   number: '3',
-                  text:
-                      'If denied, allow ${AppBrand.name} in your root manager and request access again.',
+                  text: shizuku
+                      ? 'If denied, check this app’s permission in Shizuku and request access again.'
+                      : 'If denied, allow ${AppBrand.name} in your root manager and request access again.',
                 ),
                 const _GuideStep(
                   number: '4',

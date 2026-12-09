@@ -215,7 +215,7 @@ class _AboutCard extends StatelessWidget {
               children: [
                 const UtilityStatusPill(label: 'v${AppBrand.version}'),
                 UtilityStatusPill(
-                  label: 'Root edition',
+                  label: 'Root + Shizuku',
                   icon: Icons.shield_outlined,
                   color: context.appOnSurfaceVariant,
                 ),
@@ -223,7 +223,7 @@ class _AboutCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'Browse skins and cosmetics, save your favorites, and manage your Mobile Legends assets with root access.',
+              'Browse skins and cosmetics, save your favorites, and manage your Mobile Legends assets with Root or Shizuku. Choose your access method in Setup.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.7,

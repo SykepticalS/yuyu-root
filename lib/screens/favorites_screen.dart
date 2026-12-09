@@ -130,7 +130,7 @@ class FavoritesScreen extends StatelessWidget {
                         if (!state.isReady) ...[
                           const SizedBox(height: 10),
                           Text(
-                            'Complete root setup to enable injection.',
+                            'Complete access setup to enable injection.',
                             style: TextStyle(
                               fontSize: 12,
                               color: context.appOnSurfaceVariant,
@@ -207,7 +207,7 @@ class _FavoriteTile extends StatelessWidget {
                     title: Text(injected ? 'Re-inject skin' : 'Inject skin'),
                     subtitle: Text(
                       !state.isReady
-                          ? 'Complete root setup to enable injection'
+                          ? 'Complete access setup to enable injection'
                           : state.operation.running
                               ? 'Wait for the current operation to finish'
                               : injected

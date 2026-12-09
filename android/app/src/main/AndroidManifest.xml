@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.mobile.legends" />
         <package android:name="com.vng.mlbbvn" />
         <package android:name="com.mobilelegends.hwag" />
@@ -24,7 +25,7 @@
 
     <application
         android:label="Sykepticals Injector"
-        android:name="${applicationName}"
+        android:name=".InjectorApplication"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true">
@@ -53,6 +54,15 @@
             android:name="com.yuyu.dev.MainActivity"
             android:targetActivity="com.sykepticals.injector.MainActivity"
             android:exported="true" />
+
+        <!-- Shizuku delivers its binder through this guarded provider; no idle user service is registered. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <meta-data
             android:name="flutterEmbedding"

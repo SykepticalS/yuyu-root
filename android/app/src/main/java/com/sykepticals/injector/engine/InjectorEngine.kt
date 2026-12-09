@@ -2,16 +2,23 @@ package com.sykepticals.injector.engine
 
 import android.content.Context
 import android.os.Environment
+import android.os.Process
 import com.sykepticals.injector.root.PathPolicy
 import com.sykepticals.injector.root.RootAccess
 import com.sykepticals.injector.root.RootScripts
 import com.sykepticals.injector.root.SafeArchive
+import com.sykepticals.injector.shizuku.PayloadPipe
+import com.sykepticals.injector.shizuku.ShizukuAccess
+import com.sykepticals.injector.shizuku.ShizukuTargetPolicy
+import com.sykepticals.injector.shizuku.ValidatedPayload
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,15 +33,8 @@ data class GameTarget(
 )
 
 object InjectorEngine {
-    private val supportedPackages = listOf(
-        "com.mobile.legends", "com.vng.mlbbvn", "com.mobilelegends.hwag",
-        "com.mobilelegends.mi", "com.hhgame.mlbbvn", "com.mobile.legends.usa",
-        "com.mobile.legends.lite", "com.mobile.legends.beta", "com.moonton.mlbb.cn",
-        "com.mobile.Legends.am", "com.mobile.legends.ft", "com.mobile.legends.bil",
-        "com.mobiin.gp"
-    )
-
     private lateinit var appContext: Context
+    private val mutationMutex = Mutex()
     private val client = OkHttpClient.Builder()
         .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -44,14 +44,20 @@ object InjectorEngine {
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        ShizukuAccess.init(appContext)
     }
 
     fun rootState(): String = RootAccess.state
     suspend fun requestRootAccess(): String = RootAccess.request(appContext)
+    fun shizukuState(): String = ShizukuAccess.state
+    suspend fun requestShizukuAccess(): String = ShizukuAccess.request()
+    fun openShizuku(): Boolean = ShizukuAccess.openManager()
+    fun refreshAccessState() = ShizukuAccess.refresh()
+    fun setAccessChangedListener(listener: (() -> Unit)?) = ShizukuAccess.setOnChanged(listener)
 
     /** PackageManager and Android's current-user storage root are the trust boundary. */
     fun findGame(): GameTarget? {
-        for (pkg in supportedPackages) {
+        for (pkg in GamePackages.supported) {
             val info = runCatching { appContext.packageManager.getApplicationInfo(pkg, 0) }
                 .getOrNull() ?: continue
             val external = Environment.getExternalStorageDirectory()
@@ -117,10 +123,19 @@ object InjectorEngine {
         SafeArchive.inspect(zip).filter { !it.directory }.map { it.name to it.size }
     }
 
-    suspend fun unzip(source: File, target: File) = withContext(Dispatchers.IO) {
-        val selected = game()
-        require(target.absolutePath == selected.assetsDir.absolutePath) { "Unrecognized game asset target" }
-        val zip = cacheFile(source)
+    suspend fun unzip(source: File, target: File, accessMethod: AccessMethod = AccessMethod.ROOT) = withContext(Dispatchers.IO) {
+        mutationMutex.withLock {
+            val selected = game()
+            require(target.absolutePath == selected.assetsDir.absolutePath) { "Unrecognized game asset target" }
+            val zip = cacheFile(source)
+            when (accessMethod) {
+                AccessMethod.ROOT -> unzipRoot(zip, selected)
+                AccessMethod.SHIZUKU -> unzipShizuku(zip, selected)
+            }
+        }
+    }
+
+    private suspend fun unzipRoot(zip: File, selected: GameTarget) {
         val operations = File(appContext.cacheDir, "root_operations")
         check(operations.isDirectory || operations.mkdirs()) { "Cannot create operation workspace" }
         val transaction = Files.createTempDirectory(operations.toPath(), "txn-").toFile()
@@ -151,33 +166,80 @@ object InjectorEngine {
         }
     }
 
-    suspend fun deleteFiles(paths: List<File>) {
-        if (paths.isEmpty()) return
-        require(paths.size <= SafeArchive.MAX_ENTRIES) { "Too many cleanup paths" }
-        val selected = withContext(Dispatchers.IO) { game() }
-        // Every path must be an asset below this exact installed game's assets root.
-        val relative = paths.map {
-            PathPolicy.relativeTo(selected.assetsDir, it)
-            PathPolicy.relativeTo(selected.externalRoot, it)
-        }.distinct()
-        runScript(RootScripts.deleteFiles(selected.externalRoot, relative))
+    private fun requireShizukuStorage(selected: GameTarget) {
+        require(selected.externalRoot.absolutePath == ShizukuTargetPolicy.externalRoot(Process.myUid()).absolutePath) {
+            "Shizuku requires this Android user's emulated primary storage"
+        }
     }
 
-    suspend fun clearRepairMarkers(assetsDir: File, dataDir: File) {
-        val selected = withContext(Dispatchers.IO) { game() }
-        require(assetsDir.absolutePath == selected.assetsDir.absolutePath &&
-            dataDir.absolutePath == selected.dataDir.absolutePath) { "Unrecognized game target" }
-        // Recompute known marker paths. Never accept an arbitrary private path from Flutter.
-        val externalMarker = File(selected.assetsDir.parentFile, "config.ini")
-        val privateMarkers = listOf(
-            "files/dragon2017/config.ini",
-            "files/dragon2017/assets/config.ini"
-        )
-        val script = RootScripts.deleteFiles(
-            selected.externalRoot,
-            listOf(PathPolicy.relativeTo(selected.externalRoot, externalMarker))
-        ) + RootScripts.deleteFiles(selected.privateRoot, privateMarkers)
-        runScript(script)
+    private suspend fun unzipShizuku(zip: File, selected: GameTarget) {
+        requireShizukuStorage(selected)
+        val operations = File(appContext.cacheDir, "shizuku_operations")
+        check(operations.isDirectory || operations.mkdirs()) { "Cannot create operation workspace" }
+        val transaction = Files.createTempDirectory(operations.toPath(), "txn-").toFile()
+        try {
+            val staging = File(transaction, "new").apply { check(mkdir()) }
+            // Validate the complete ZIP as the app before opening any privileged connection.
+            val entries = SafeArchive.extract(zip, staging)
+            ShizukuAccess.run { service ->
+                PayloadPipe.transfer(
+                    write = { ValidatedPayload.write(staging, entries, it) },
+                    receive = { service.install(selected.packageName, it) }
+                )
+            }
+        } finally {
+            // Service-side recovery data is separate and survives an incomplete rollback.
+            transaction.deleteRecursively()
+        }
+    }
+
+    suspend fun deleteFiles(paths: List<File>, accessMethod: AccessMethod = AccessMethod.ROOT) = withContext(Dispatchers.IO) {
+        mutationMutex.withLock {
+            if (paths.isEmpty()) return@withLock
+            require(paths.size <= SafeArchive.MAX_ENTRIES) { "Too many cleanup paths" }
+            val selected = game()
+            // Every path must be an asset below this exact installed game's assets root.
+            val names = paths.map { PathPolicy.relativeTo(selected.assetsDir, it) }.distinct()
+            when (accessMethod) {
+                AccessMethod.ROOT -> {
+                    val relative = paths.map { PathPolicy.relativeTo(selected.externalRoot, it) }.distinct()
+                    runScript(RootScripts.deleteFiles(selected.externalRoot, relative))
+                }
+                AccessMethod.SHIZUKU -> {
+                    requireShizukuStorage(selected)
+                    ShizukuAccess.run { service ->
+                        PayloadPipe.transfer(
+                            write = { ValidatedPayload.writePaths(names, it) },
+                            receive = { service.deleteFiles(selected.packageName, it) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun clearRepairMarkers(assetsDir: File, dataDir: File, accessMethod: AccessMethod = AccessMethod.ROOT) = withContext(Dispatchers.IO) {
+        mutationMutex.withLock {
+            val selected = game()
+            require(assetsDir.absolutePath == selected.assetsDir.absolutePath &&
+                dataDir.absolutePath == selected.dataDir.absolutePath) { "Unrecognized game target" }
+            when (accessMethod) {
+                AccessMethod.ROOT -> {
+                    // Recompute known paths. Never accept an arbitrary private path from Flutter.
+                    val externalMarker = File(selected.assetsDir.parentFile, "config.ini")
+                    val privateMarkers = listOf("files/dragon2017/config.ini", "files/dragon2017/assets/config.ini")
+                    val script = RootScripts.deleteFiles(
+                        selected.externalRoot,
+                        listOf(PathPolicy.relativeTo(selected.externalRoot, externalMarker))
+                    ) + RootScripts.deleteFiles(selected.privateRoot, privateMarkers)
+                    runScript(script)
+                }
+                AccessMethod.SHIZUKU -> {
+                    requireShizukuStorage(selected)
+                    ShizukuAccess.run { it.clearExternalRepairMarker(selected.packageName) }
+                }
+            }
+        }
     }
 
     private suspend fun runScript(contents: String) = withContext(Dispatchers.IO) {

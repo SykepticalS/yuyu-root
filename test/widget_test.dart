@@ -68,6 +68,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Request root access'), findsOneWidget);
     expect(state.rootRequests, 0);
+    await tester.ensureVisible(find.text('Request root access'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Request root access'));
     await tester.pumpAndSettle();
     expect(state.rootRequests, 1);
